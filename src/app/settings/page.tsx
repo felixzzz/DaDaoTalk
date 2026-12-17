@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Cpu,
@@ -199,6 +199,17 @@ export default function SettingsPage() {
   const [vadSilenceMs, setVadSilenceMs] = useState(900);
   const [vadMaxChunkMs, setVadMaxChunkMs] = useState(7000);
 
+  const apiKeysRef = useRef({
+    gemini: "",
+    openrouter: "",
+    nvidia: "",
+  });
+  apiKeysRef.current = {
+    gemini: geminiApiKey,
+    openrouter: openrouterApiKey,
+    nvidia: nvidiaApiKey,
+  };
+
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
   const [hasOpenrouterKey, setHasOpenrouterKey] = useState(false);
   const [hasNvidiaKey, setHasNvidiaKey] = useState(false);
@@ -275,12 +286,9 @@ export default function SettingsPage() {
 
       try {
         const keyOverride =
-          options?.overrideKey ??
-          (provider === "gemini"
-            ? geminiApiKey.trim()
-            : provider === "openrouter"
-              ? openrouterApiKey.trim()
-              : nvidiaApiKey.trim());
+          options?.overrideKey !== undefined
+            ? options.overrideKey.trim()
+            : apiKeysRef.current[provider].trim();
 
         const res = await fetch("/api/settings/models", {
           method: "POST",
@@ -316,7 +324,7 @@ export default function SettingsPage() {
         setLoadingModels((prev) => ({ ...prev, [provider]: false }));
       }
     },
-    [geminiApiKey, openrouterApiKey, nvidiaApiKey]
+    []
   );
 
   const loadSettings = useCallback(async () => {
@@ -354,6 +362,10 @@ export default function SettingsPage() {
     setSaving(true);
     setSaveNotice(null);
 
+    const savedGeminiKey = Boolean(geminiApiKey.trim());
+    const savedOpenrouterKey = Boolean(openrouterApiKey.trim());
+    const savedNvidiaKey = Boolean(nvidiaApiKey.trim());
+
     try {
       const payload: Record<string, unknown> = {
         aiProvider,
@@ -363,13 +375,13 @@ export default function SettingsPage() {
         vadSilenceMs,
         vadMaxChunkMs,
       };
-      if (geminiApiKey.trim()) {
+      if (savedGeminiKey) {
         payload.geminiApiKey = geminiApiKey.trim();
       }
-      if (openrouterApiKey.trim()) {
+      if (savedOpenrouterKey) {
         payload.openrouterApiKey = openrouterApiKey.trim();
       }
-      if (nvidiaApiKey.trim()) {
+      if (savedNvidiaKey) {
         payload.nvidiaApiKey = nvidiaApiKey.trim();
       }
 
@@ -395,6 +407,25 @@ export default function SettingsPage() {
         type: "success",
         text: "Pengaturan berhasil disimpan.",
       });
+
+      if (savedGeminiKey) {
+        void fetchModelsForProvider("gemini", {
+          silent: true,
+          overrideKey: "",
+        });
+      }
+      if (savedOpenrouterKey) {
+        void fetchModelsForProvider("openrouter", {
+          silent: true,
+          overrideKey: "",
+        });
+      }
+      if (savedNvidiaKey) {
+        void fetchModelsForProvider("nvidia", {
+          silent: true,
+          overrideKey: "",
+        });
+      }
     } catch {
       setSaveNotice({
         type: "error",

@@ -32,7 +32,9 @@ Penerjemah otomatis umum sering kali keliru menangkap istilah khusus maupun kont
   - Menghasilkan Ringkasan Eksekutif, Poin Pembahasan, Keputusan Rapat, dan Action Items (PIC & Tenggat) dalam Bahasa Indonesia & 繁體中文 beserta lampiran transkrip lengkap.
   - Ekspor ke **Microsoft Word (`.docx`)**, **Markdown (`.md`)**, **Cetak / PDF**, dan **Salin format WhatsApp**.
 - **AI Provider Modular (`/settings`)**
-  - Default menggunakan **Google Gemini API** (`gemini-2.5-flash`), dan dapat langsung beralih ke **OpenRouter** (`google/gemini-2.5-flash` atau model audio lainnya) dari halaman Pengaturan atau `.env.local`.
+  - Mendukung **Google Gemini API (Direct)**, **OpenRouter**, dan **NVIDIA NIM** (`build.nvidia.com`).
+  - Dapat memuat daftar model secara dinamis langsung dari API masing-masing provider.
+  - Seluruh pilihan provider default, model, API Key, dan parameter VAD tersimpan persisten di database PostgreSQL/Neon (`app_settings`), dengan `.env.local` sebagai fallback.
 
 ---
 
@@ -41,7 +43,7 @@ Penerjemah otomatis umum sering kali keliru menangkap istilah khusus maupun kont
 - **Framework**: Next.js 15 (App Router), React 19, TypeScript
 - **Styling**: Tailwind CSS v4, Lucide Icons
 - **Database & ORM**: PostgreSQL (**Neon**) + Drizzle ORM
-- **AI Engine**: `@google/genai` (Google Gemini API) & OpenRouter REST API (`input_audio`)
+- **AI Engine**: `@google/genai` (Google Gemini API), OpenRouter REST API (`input_audio`), & NVIDIA NIM REST API (`build.nvidia.com`)
 - **Audio & Ekspor**: Web Audio API (16kHz Mono PCM WAV + VAD), `qrcode`, `docx`
 - **Testing**: Vitest
 
@@ -60,7 +62,7 @@ Salin `.env.example` menjadi `.env.local` dan lengkapi kredensial Anda:
 cp .env.example .env.local
 ```
 
-Isi minimal `DATABASE_URL` (PostgreSQL / Neon) dan salah satu API key AI (`GEMINI_API_KEY` atau `OPENROUTER_API_KEY`):
+Isi minimal `DATABASE_URL` (PostgreSQL / Neon) dan salah satu API key AI (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, atau `NVIDIA_API_KEY`):
 ```env
 DATABASE_URL="postgresql://user:password@ep-xxx.neon.tech/neondb?sslmode=require"
 AI_PROVIDER="gemini"
@@ -68,6 +70,8 @@ GEMINI_API_KEY="your_gemini_api_key"
 GEMINI_MODEL="gemini-2.5-flash"
 OPENROUTER_API_KEY=""
 OPENROUTER_MODEL="google/gemini-2.5-flash"
+NVIDIA_API_KEY=""
+NVIDIA_MODEL="meta/llama-3.3-70b-instruct"
 ```
 
 ### 3. Push Skema Database
