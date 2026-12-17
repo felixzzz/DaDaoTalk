@@ -12,27 +12,27 @@ export const CATEGORY_META: Record<
   yiguandao: {
     label: "Yi Guan Dao",
     labelZh: "一貫道",
-    badgeClass: "bg-amber-50 text-amber-800 ring-1 ring-amber-200/80",
+    badgeClass: "bg-zinc-100 text-zinc-800 ring-1 ring-zinc-200/80",
   },
   buddha_dharma: {
     label: "Buddha Dharma",
     labelZh: "佛法",
-    badgeClass: "bg-orange-50 text-orange-800 ring-1 ring-orange-200/80",
+    badgeClass: "bg-zinc-100 text-zinc-800 ring-1 ring-zinc-200/80",
   },
   confucianism: {
     label: "Konfusianisme",
     labelZh: "儒家",
-    badgeClass: "bg-stone-100 text-stone-700 ring-1 ring-stone-200",
+    badgeClass: "bg-zinc-100 text-zinc-700 ring-1 ring-zinc-200/80",
   },
   construction: {
     label: "Proyek Pembangunan",
     labelZh: "建築工程",
-    badgeClass: "bg-sky-50 text-sky-800 ring-1 ring-sky-200/80",
+    badgeClass: "bg-zinc-100 text-zinc-700 ring-1 ring-zinc-200/80",
   },
   general: {
     label: "Umum",
     labelZh: "一般",
-    badgeClass: "bg-slate-100 text-slate-700 ring-1 ring-slate-200",
+    badgeClass: "bg-zinc-50 text-zinc-600 ring-1 ring-zinc-200/80",
   },
 };
 
@@ -54,11 +54,11 @@ export function StatusBadge({ status, size = "sm" }: StatusBadgeProps) {
   if (status === "live") {
     return (
       <span
-        className={`inline-flex items-center gap-1.5 rounded-full bg-emerald-50 font-semibold text-emerald-700 ring-1 ring-emerald-200 ${sizeClass}`}
+        className={`inline-flex items-center gap-1.5 rounded-full bg-white font-semibold tracking-wide text-zinc-900 ring-1 ring-zinc-200/90 ${sizeClass}`}
       >
         <span className="relative flex h-2 w-2">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-75" />
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-600" />
         </span>
         LIVE
       </span>
@@ -67,9 +67,9 @@ export function StatusBadge({ status, size = "sm" }: StatusBadgeProps) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full bg-stone-100 font-medium text-stone-600 ring-1 ring-stone-200 ${sizeClass}`}
+      className={`inline-flex items-center gap-1.5 rounded-full bg-zinc-100 font-medium text-zinc-600 ring-1 ring-zinc-200/80 ${sizeClass}`}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-stone-400" />
+      <span className="h-1.5 w-1.5 rounded-full bg-zinc-400" />
       Selesai
     </span>
   );
@@ -78,14 +78,14 @@ export function StatusBadge({ status, size = "sm" }: StatusBadgeProps) {
 export function ModeBadge({ mode }: { mode: SessionMode }) {
   if (mode === "mimbar") {
     return (
-      <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-amber-200/80">
+      <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 ring-1 ring-zinc-200/80">
         Mimbar / Ceramah
       </span>
     );
   }
 
   return (
-    <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+    <span className="inline-flex items-center rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700 ring-1 ring-zinc-200/80">
       Meeting Online
     </span>
   );
@@ -95,10 +95,10 @@ export function CategoryBadge({ category }: { category: GlossaryCategory }) {
   const meta = CATEGORY_META[category] ?? CATEGORY_META.general;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${meta.badgeClass}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${meta.badgeClass}`}
     >
       <span>{meta.label}</span>
-      <span className="font-zh opacity-75">{meta.labelZh}</span>
+      <span className="font-zh text-zinc-500">{meta.labelZh}</span>
     </span>
   );
 }

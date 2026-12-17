@@ -393,22 +393,21 @@ export default function GlossaryPage() {
   };
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-10">
+    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:py-12">
       {/* Header */}
-      <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className="mb-8 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="font-zh text-xs font-semibold uppercase tracking-widest text-amber-700">
+          <p className="font-zh text-xs font-medium tracking-wide text-zinc-400">
             Satu Kamus Global · 全局術語庫
           </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
+          <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl">
             Kamus Istilah Global
           </h1>
-          <p className="mt-1.5 text-sm text-stone-600">
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-zinc-600">
             Semua istilah aktif otomatis disuntikkan ke AI pada setiap sesi
             Mimbar maupun Meeting Online agar istilah khusus diterjemahkan
             secara konsisten ke{" "}
-            <span className="font-zh font-medium text-stone-800">繁體中文</span>
-            .
+            <span className="font-zh font-medium text-zinc-900">繁體中文</span>.
           </p>
         </div>
 
@@ -416,7 +415,7 @@ export default function GlossaryPage() {
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-amber-800"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-medium text-white shadow-xs transition-colors hover:bg-amber-700"
           >
             <Plus className="h-4 w-4" />
             Tambah Istilah
@@ -426,12 +425,12 @@ export default function GlossaryPage() {
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={busyAction === "import"}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-50"
           >
             {busyAction === "import" ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Upload className="h-3.5 w-3.5 text-stone-500" />
+              <Upload className="h-3.5 w-3.5 text-zinc-400" />
             )}
             Import JSON
           </button>
@@ -447,9 +446,9 @@ export default function GlossaryPage() {
             type="button"
             onClick={handleExportJson}
             disabled={terms.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-50"
           >
-            <Download className="h-3.5 w-3.5 text-stone-500" />
+            <Download className="h-3.5 w-3.5 text-zinc-400" />
             Export JSON
           </button>
 
@@ -457,9 +456,9 @@ export default function GlossaryPage() {
             type="button"
             onClick={handleExportCsv}
             disabled={terms.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-50"
           >
-            <Download className="h-3.5 w-3.5 text-stone-500" />
+            <Download className="h-3.5 w-3.5 text-zinc-400" />
             Export CSV
           </button>
 
@@ -467,12 +466,12 @@ export default function GlossaryPage() {
             type="button"
             onClick={() => void handleResetDefaults()}
             disabled={busyAction === "reset"}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-50"
           >
             {busyAction === "reset" ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <RotateCcw className="h-3.5 w-3.5" />
+              <RotateCcw className="h-3.5 w-3.5 text-zinc-400" />
             )}
             Muat Ulang Istilah Bawaan
           </button>
@@ -484,7 +483,7 @@ export default function GlossaryPage() {
         <div
           className={`mb-5 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${
             banner.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              ? "border-emerald-200 bg-emerald-50/70 text-emerald-800"
               : "border-red-200 bg-red-50 text-red-700"
           }`}
         >
@@ -506,23 +505,28 @@ export default function GlossaryPage() {
       )}
 
       {/* Search & Category Filter Bar */}
-      <div className="mb-5 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs">
+      <div className="mb-5 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari istilah Indonesia, 繁體中文, Pinyin, atau catatan..."
-              className="w-full rounded-xl border border-stone-200 bg-stone-50/70 py-2.5 pl-10 pr-4 text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+              className="w-full rounded-lg border border-zinc-200 bg-zinc-50/70 py-2 pl-10 pr-4 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-600/15"
             />
           </div>
-          <div className="flex items-center gap-2 text-xs text-stone-500">
-            <BookOpen className="h-4 w-4 text-amber-700" />
+          <div className="flex items-center gap-2 text-xs text-zinc-500 tabular-nums">
+            <BookOpen className="h-4 w-4 text-zinc-400" />
             <span>
-              <strong className="text-stone-800">{activeCount}</strong> aktif
-              dari <strong className="text-stone-800">{terms.length}</strong>{" "}
+              <strong className="font-semibold text-zinc-900">
+                {activeCount}
+              </strong>{" "}
+              aktif dari{" "}
+              <strong className="font-semibold text-zinc-900">
+                {terms.length}
+              </strong>{" "}
               istilah
             </span>
           </div>
@@ -541,18 +545,18 @@ export default function GlossaryPage() {
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveCategory(tab.key)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors tabular-nums ${
                   isSelected
-                    ? "bg-amber-700 text-white shadow-xs"
-                    : "bg-stone-100 text-stone-600 hover:bg-stone-200/80 hover:text-stone-900"
+                    ? "bg-amber-600 text-white"
+                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900"
                 }`}
               >
                 <span>{tab.label}</span>
                 <span
                   className={`rounded-full px-1.5 py-0.2 text-[10px] ${
                     isSelected
-                      ? "bg-amber-800 text-amber-100"
-                      : "bg-white text-stone-500"
+                      ? "bg-amber-700 text-amber-50"
+                      : "bg-white text-zinc-500"
                   }`}
                 >
                   {count}
@@ -564,18 +568,18 @@ export default function GlossaryPage() {
       </div>
 
       {/* Glossary Table */}
-      <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white shadow-xs">
         {loading ? (
-          <div className="flex items-center justify-center py-16 text-stone-500">
-            <Loader2 className="mr-2.5 h-5 w-5 animate-spin text-amber-600" />
+          <div className="flex items-center justify-center py-16 text-zinc-500">
+            <Loader2 className="mr-2.5 h-4 w-4 animate-spin text-amber-600" />
             <span className="text-sm">Memuat kamus istilah...</span>
           </div>
         ) : filteredTerms.length === 0 ? (
           <div className="px-6 py-14 text-center">
-            <p className="text-sm font-medium text-stone-700">
+            <p className="text-sm font-medium text-zinc-900">
               Tidak ada istilah yang cocok dengan filter saat ini.
             </p>
-            <p className="mt-1 text-xs text-stone-500">
+            <p className="mt-1 text-xs text-zinc-500">
               Ubah kata kunci pencarian, pilih kategori lain, atau tambahkan
               istilah baru.
             </p>
@@ -584,21 +588,21 @@ export default function GlossaryPage() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead>
-                <tr className="border-b border-stone-200 bg-stone-50/80 text-xs font-semibold uppercase tracking-wider text-stone-500">
-                  <th className="px-4 py-3.5 w-16">Aktif</th>
-                  <th className="px-4 py-3.5">Bahasa Indonesia</th>
-                  <th className="px-4 py-3.5">繁體中文 &amp; Pinyin</th>
-                  <th className="px-4 py-3.5">Kategori</th>
-                  <th className="px-4 py-3.5">Catatan</th>
-                  <th className="px-4 py-3.5 text-right w-28">Aksi</th>
+                <tr className="border-b border-zinc-200/80 bg-zinc-50/70 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                  <th className="w-16 px-4 py-3">Aktif</th>
+                  <th className="px-4 py-3">Bahasa Indonesia</th>
+                  <th className="px-4 py-3">繁體中文 &amp; Pinyin</th>
+                  <th className="px-4 py-3">Kategori</th>
+                  <th className="px-4 py-3">Catatan</th>
+                  <th className="w-28 px-4 py-3 text-right">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100">
+              <tbody className="divide-y divide-zinc-100">
                 {filteredTerms.map((term) => (
                   <tr
                     key={term.id}
-                    className={`transition-colors hover:bg-stone-50/70 ${
-                      term.isActive ? "" : "opacity-55"
+                    className={`transition-colors hover:bg-zinc-50/60 ${
+                      term.isActive ? "" : "opacity-50"
                     }`}
                   >
                     <td className="px-4 py-3.5">
@@ -609,25 +613,25 @@ export default function GlossaryPage() {
                         aria-label={`Aktifkan istilah ${term.termId}`}
                         onClick={() => void handleToggleActive(term)}
                         className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${
-                          term.isActive ? "bg-amber-600" : "bg-stone-300"
+                          term.isActive ? "bg-amber-600" : "bg-zinc-200"
                         }`}
                       >
                         <span
-                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform mt-0.5 ${
+                          className={`pointer-events-none mt-0.5 inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
                             term.isActive ? "translate-x-4.5" : "translate-x-0.5"
                           }`}
                         />
                       </button>
                     </td>
-                    <td className="px-4 py-3.5 font-semibold text-stone-900">
+                    <td className="px-4 py-3.5 font-medium text-zinc-900">
                       {term.termId}
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="font-zh text-base font-semibold text-stone-900">
+                      <div className="font-zh text-[15px] font-medium text-zinc-900">
                         {term.termZhTw}
                       </div>
                       {term.pinyin && (
-                        <div className="text-xs text-stone-500">
+                        <div className="text-xs text-zinc-500">
                           {term.pinyin}
                         </div>
                       )}
@@ -635,8 +639,8 @@ export default function GlossaryPage() {
                     <td className="px-4 py-3.5">
                       <CategoryBadge category={term.category} />
                     </td>
-                    <td className="max-w-xs px-4 py-3.5 text-xs text-stone-600">
-                      {term.notes || <span className="text-stone-300">—</span>}
+                    <td className="max-w-xs px-4 py-3.5 text-xs leading-relaxed text-zinc-600">
+                      {term.notes || <span className="text-zinc-300">—</span>}
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -644,7 +648,8 @@ export default function GlossaryPage() {
                           type="button"
                           onClick={() => openEditModal(term)}
                           title="Sunting istilah"
-                          className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100 hover:text-amber-800"
+                          aria-label={`Sunting istilah ${term.termId}`}
+                          className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
                         >
                           <Edit3 className="h-4 w-4" />
                         </button>
@@ -653,7 +658,8 @@ export default function GlossaryPage() {
                           onClick={() => void handleDelete(term)}
                           disabled={busyAction === term.id}
                           title="Hapus istilah"
-                          className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                          aria-label={`Hapus istilah ${term.termId}`}
+                          className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
                         >
                           {busyAction === term.id ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -674,26 +680,26 @@ export default function GlossaryPage() {
       {/* Add / Edit Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="glossary-modal-title"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-stone-200 bg-white p-6 shadow-xl">
+          <div className="w-full max-w-lg rounded-xl border border-zinc-200/80 bg-white p-6 shadow-lg">
             <div className="flex items-center justify-between">
               <h2
                 id="glossary-modal-title"
-                className="text-lg font-bold text-stone-900"
+                className="text-lg font-semibold tracking-tight text-zinc-900"
               >
                 {editingId ? "Sunting Istilah" : "Tambah Istilah Baru"}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
                 aria-label="Tutup"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
@@ -702,7 +708,7 @@ export default function GlossaryPage() {
                 <div>
                   <label
                     htmlFor="term-id"
-                    className="block text-xs font-semibold text-stone-700"
+                    className="block text-xs font-medium text-zinc-700"
                   >
                     Istilah Indonesia <span className="text-red-500">*</span>
                   </label>
@@ -715,13 +721,13 @@ export default function GlossaryPage() {
                       setForm((f) => ({ ...f, termId: e.target.value }))
                     }
                     placeholder="Contoh: Pandita"
-                    className="mt-1.5 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                    className="mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="term-zh"
-                    className="block text-xs font-semibold text-stone-700"
+                    className="block text-xs font-medium text-zinc-700"
                   >
                     繁體中文 <span className="text-red-500">*</span>
                   </label>
@@ -734,7 +740,7 @@ export default function GlossaryPage() {
                       setForm((f) => ({ ...f, termZhTw: e.target.value }))
                     }
                     placeholder="Contoh: 點傳師"
-                    className="font-zh mt-1.5 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                    className="font-zh mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
                   />
                 </div>
               </div>
@@ -743,7 +749,7 @@ export default function GlossaryPage() {
                 <div>
                   <label
                     htmlFor="term-pinyin"
-                    className="block text-xs font-semibold text-stone-700"
+                    className="block text-xs font-medium text-zinc-700"
                   >
                     Pinyin
                   </label>
@@ -755,13 +761,13 @@ export default function GlossaryPage() {
                       setForm((f) => ({ ...f, pinyin: e.target.value }))
                     }
                     placeholder="Contoh: Diǎnchuánshī"
-                    className="mt-1.5 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                    className="mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="term-category"
-                    className="block text-xs font-semibold text-stone-700"
+                    className="block text-xs font-medium text-zinc-700"
                   >
                     Kategori
                   </label>
@@ -774,7 +780,7 @@ export default function GlossaryPage() {
                         category: e.target.value as GlossaryCategory,
                       }))
                     }
-                    className="mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                    className="mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
                   >
                     {(
                       Object.keys(CATEGORY_META) as GlossaryCategory[]
@@ -790,7 +796,7 @@ export default function GlossaryPage() {
               <div>
                 <label
                   htmlFor="term-notes"
-                  className="block text-xs font-semibold text-stone-700"
+                  className="block text-xs font-medium text-zinc-700"
                 >
                   Catatan Konteks
                 </label>
@@ -802,34 +808,34 @@ export default function GlossaryPage() {
                     setForm((f) => ({ ...f, notes: e.target.value }))
                   }
                   placeholder="Penjelasan singkat penggunaan istilah agar AI memahami konteksnya..."
-                  className="mt-1.5 w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                  className="mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
                 />
               </div>
 
-              <label className="flex items-center gap-2.5 text-sm text-stone-700">
+              <label className="flex items-center gap-2.5 text-sm text-zinc-700">
                 <input
                   type="checkbox"
                   checked={form.isActive}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, isActive: e.target.checked }))
                   }
-                  className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
+                  className="h-4 w-4 rounded border-zinc-300 accent-amber-600"
                 />
                 Aktifkan istilah ini dalam prompt AI
               </label>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-stone-200 px-4 py-2 text-sm font-medium text-stone-600 hover:bg-stone-50"
+                  className="rounded-lg border border-zinc-200/80 px-4 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-xl bg-amber-700 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-amber-700 disabled:opacity-60"
                 >
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                   {editingId ? "Simpan Perubahan" : "Tambah Istilah"}

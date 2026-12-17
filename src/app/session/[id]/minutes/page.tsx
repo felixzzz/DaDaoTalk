@@ -7,15 +7,21 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Download,
+  Edit3,
   FileDown,
   FileText,
   Loader2,
   MessageCircle,
+  Plus,
   Printer,
+  Save,
   Sparkles,
+  Trash2,
+  X,
 } from "lucide-react";
 import type {
   ActionItem,
@@ -102,6 +108,16 @@ export default function SessionMinutesPage() {
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
 
+  // Edit Notulensi state
+  const [isEditing, setIsEditing] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editNotice, setEditNotice] = useState<string | null>(null);
+  const [draftSummaryId, setDraftSummaryId] = useState("");
+  const [draftSummaryZhTw, setDraftSummaryZhTw] = useState("");
+  const [draftKeyPoints, setDraftKeyPoints] = useState<BilingualItem[]>([]);
+  const [draftDecisions, setDraftDecisions] = useState<BilingualItem[]>([]);
+  const [draftActionItems, setDraftActionItems] = useState<ActionItem[]>([]);
+
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [waCopied, setWaCopied] = useState(false);
 
@@ -137,9 +153,90 @@ export default function SessionMinutesPage() {
     };
   }, [sessionId]);
 
+  const startEditing = () => {
+    if (!minutes) return;
+    setDraftSummaryId(minutes.summaryId ?? "");
+    setDraftSummaryZhTw(minutes.summaryZhTw ?? "");
+    setDraftKeyPoints(
+      (minutes.keyPoints ?? []).map((kp) => ({ id: kp.id, zhTw: kp.zhTw }))
+    );
+    setDraftDecisions(
+      (minutes.decisions ?? []).map((d) => ({ id: d.id, zhTw: d.zhTw }))
+    );
+    setDraftActionItems(
+      (minutes.actionItems ?? []).map((a) => ({
+        taskId: a.taskId,
+        taskZhTw: a.taskZhTw,
+        pic: a.pic ?? "",
+        deadline: a.deadline ?? "",
+      }))
+    );
+    setGenError(null);
+    setEditNotice(null);
+    setIsEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setIsEditing(false);
+    setGenError(null);
+  };
+
+  const handleSaveEdit = async () => {
+    setSavingEdit(true);
+    setGenError(null);
+    setEditNotice(null);
+    try {
+      const cleanedKeyPoints = draftKeyPoints.filter(
+        (kp) => kp.id.trim() || kp.zhTw.trim()
+      );
+      const cleanedDecisions = draftDecisions.filter(
+        (dec) => dec.id.trim() || dec.zhTw.trim()
+      );
+      const cleanedActionItems = draftActionItems.filter(
+        (item) =>
+          item.taskId.trim() ||
+          item.taskZhTw.trim() ||
+          item.pic.trim() ||
+          item.deadline.trim()
+      );
+
+      const res = await fetch(
+        `/api/sessions/${encodeURIComponent(sessionId)}/minutes`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            summaryId: draftSummaryId.trim(),
+            summaryZhTw: draftSummaryZhTw.trim(),
+            keyPoints: cleanedKeyPoints,
+            decisions: cleanedDecisions,
+            actionItems: cleanedActionItems,
+          }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setGenError(data.error || "Gagal menyimpan perubahan notulensi.");
+        return;
+      }
+      setMinutes(data.minutes ?? data);
+      setIsEditing(false);
+      setEditNotice("Perubahan notulensi berhasil disimpan.");
+    } catch (err: unknown) {
+      setGenError(
+        err instanceof Error
+          ? err.message
+          : "Terjadi kesalahan jaringan saat menyimpan notulensi."
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const handleGenerateMinutes = async () => {
     setGenerating(true);
     setGenError(null);
+    setEditNotice(null);
     try {
       const res = await fetch(
         `/api/sessions/${encodeURIComponent(sessionId)}/minutes`,
@@ -155,6 +252,7 @@ export default function SessionMinutesPage() {
         return;
       }
       setMinutes(data.minutes ?? data);
+      setIsEditing(false);
     } catch (err: unknown) {
       setGenError(
         err instanceof Error ? err.message : "Gagal menghubungi server AI."
@@ -216,10 +314,10 @@ export default function SessionMinutesPage() {
 
   if (loading) {
     return (
-      <div className="min-h-[70vh] flex items-center justify-center p-8">
-        <div className="text-center space-y-3">
-          <Loader2 className="w-8 h-8 animate-spin text-amber-600 mx-auto" />
-          <p className="text-sm text-slate-600">Memuat Notulensi Sesi...</p>
+      <div className="flex min-h-[70vh] items-center justify-center p-8">
+        <div className="space-y-3 text-center">
+          <Loader2 className="mx-auto h-6 w-6 animate-spin text-amber-600" />
+          <p className="text-sm text-zinc-500">Memuat Notulensi Sesi...</p>
         </div>
       </div>
     );
@@ -227,16 +325,16 @@ export default function SessionMinutesPage() {
 
   if (error || !session) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-16 text-center space-y-4">
-        <h1 className="text-xl font-semibold text-slate-900">
+      <div className="mx-auto max-w-xl space-y-4 px-4 py-16 text-center">
+        <h1 className="text-xl font-semibold text-zinc-900">
           Sesi Tidak Ditemukan
         </h1>
-        <p className="text-sm text-slate-600">{error}</p>
+        <p className="text-sm text-zinc-600">{error}</p>
         <Link
           href="/"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 text-white text-sm font-medium hover:bg-amber-700"
+          className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-amber-700"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="h-4 w-4" />
           Kembali ke Dashboard
         </Link>
       </div>
@@ -244,97 +342,139 @@ export default function SessionMinutesPage() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      {/* Top Navigation & Export Toolbar (hidden on print) */}
-      <div className="no-print bg-white rounded-2xl border border-stone-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
+    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:py-10">
+      {/* Top Navigation & Primary Actions (hidden on print) */}
+      <div className="no-print flex flex-col justify-between gap-4 rounded-xl border border-zinc-200/80 bg-white p-4 shadow-xs md:flex-row md:items-center">
+        <div className="flex min-w-0 items-center gap-3">
           <Link
             href={`/session/${session.id}`}
-            className="p-2 rounded-xl border border-stone-200 text-slate-600 hover:bg-stone-100 shrink-0"
+            className="shrink-0 rounded-lg border border-zinc-200/80 p-2 text-zinc-500 transition-colors hover:bg-zinc-50 hover:text-zinc-900"
             title="Kembali ke Operator Studio"
+            aria-label="Kembali ke Operator Studio"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="h-4 w-4" />
           </Link>
           <div className="min-w-0">
-            <h1 className="text-lg font-bold text-slate-900 truncate">
-              Notulensi Dwibahasa • 雙語會議記錄
+            <h1 className="truncate text-base font-semibold tracking-tight text-zinc-900">
+              Notulensi Dwibahasa{" "}
+              <span className="font-zh font-normal text-zinc-400">
+                · 雙語會議記錄
+              </span>
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              {session.title} • {segments.length} segmen transkrip
+            <p className="truncate text-xs text-zinc-500 tabular-nums">
+              {session.title} · {segments.length} segmen transkrip
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleGenerateMinutes()}
-            disabled={generating || segments.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 transition"
-          >
-            {generating ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Menyusun Notulensi AI...
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                {minutes
-                  ? "Perbarui Notulensi Dwibahasa"
-                  : "Buat Notulensi Dwibahasa"}
-              </>
-            )}
-          </button>
+          {minutes && !isEditing && (
+            <button
+              type="button"
+              onClick={startEditing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900"
+            >
+              <Edit3 className="h-3.5 w-3.5 text-zinc-400" />
+              Edit Notulensi
+            </button>
+          )}
+
+          {isEditing ? (
+            <>
+              <button
+                type="button"
+                onClick={cancelEditing}
+                disabled={savingEdit}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3.5 py-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-50"
+              >
+                <X className="h-3.5 w-3.5" />
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveEdit()}
+                disabled={savingEdit}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-xs font-medium text-white shadow-xs transition-colors hover:bg-amber-700 disabled:opacity-60"
+              >
+                {savingEdit ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                Simpan Perubahan
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleGenerateMinutes()}
+              disabled={generating || segments.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-xs font-medium text-white shadow-xs transition-colors hover:bg-amber-700 disabled:opacity-50"
+            >
+              {generating ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Menyusun Notulensi AI...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {minutes
+                    ? "Perbarui Notulensi Dwibahasa"
+                    : "Buat Notulensi Dwibahasa"}
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Export Bar (shown when minutes exist) */}
-      {minutes && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-2 bg-stone-100/80 border border-stone-200 rounded-2xl px-4 py-3">
-          <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-            Ekspor & Bagikan
+      {/* Export Bar (shown when minutes exist and not editing) */}
+      {minutes && !isEditing && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-white px-4 py-3 shadow-xs">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            Ekspor &amp; Bagikan
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <a
               href={`/api/sessions/${encodeURIComponent(session.id)}/export/docx`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-stone-300 text-xs font-semibold text-slate-800 hover:bg-stone-50 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900"
             >
-              <Download className="w-3.5 h-3.5 text-sky-700" />
+              <Download className="h-3.5 w-3.5 text-zinc-400" />
               Download Word (.docx)
             </a>
 
             <button
               type="button"
               onClick={handleDownloadMarkdown}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-stone-300 text-xs font-semibold text-slate-800 hover:bg-stone-50 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900"
             >
-              <FileDown className="w-3.5 h-3.5 text-slate-700" />
+              <FileDown className="h-3.5 w-3.5 text-zinc-400" />
               Download Markdown (.md)
             </button>
 
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-stone-300 text-xs font-semibold text-slate-800 hover:bg-stone-50 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900"
             >
-              <Printer className="w-3.5 h-3.5 text-amber-700" />
+              <Printer className="h-3.5 w-3.5 text-zinc-400" />
               Cetak / Simpan PDF
             </button>
 
             <button
               type="button"
               onClick={() => void handleCopyWhatsApp()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-800"
             >
               {waCopied ? (
                 <>
-                  <Check className="w-3.5 h-3.5" />
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
                   Tersalin untuk WhatsApp!
                 </>
               ) : (
                 <>
-                  <MessageCircle className="w-3.5 h-3.5" />
+                  <MessageCircle className="h-3.5 w-3.5" />
                   Salin untuk WhatsApp
                 </>
               )}
@@ -343,80 +483,423 @@ export default function SessionMinutesPage() {
         </div>
       )}
 
-      {/* Error banner */}
+      {/* Feedback banners */}
+      {editNotice && (
+        <div className="no-print flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-800">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {editNotice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setEditNotice(null)}
+            className="rounded p-1 opacity-70 hover:opacity-100"
+            aria-label="Tutup pesan"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {genError && (
-        <div className="no-print rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-center gap-2 text-sm text-rose-800">
-          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+        <div className="no-print flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
           <span>{genError}</span>
         </div>
       )}
 
-      {/* Document Header (visible on screen & print) */}
-      <article className="bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 shadow-xs space-y-8">
-        <header className="border-b border-stone-200 pb-5 space-y-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700 font-semibold uppercase tracking-wider">
-            <span>
+      {/* Editorial Document Surface (visible on screen & print) */}
+      <article className="space-y-10 rounded-xl border border-zinc-200/80 bg-white p-6 shadow-xs sm:p-10">
+        <header className="space-y-2.5 border-b border-zinc-200/80 pb-6">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-medium uppercase tracking-wider text-zinc-400">
+            <span className="font-zh">
               {session.mode === "mimbar"
-                ? "Notulensi Mimbar / Ceramah • 講道記錄"
-                : "Notulensi Rapat • 會議記錄"}
+                ? "Notulensi Mimbar / Ceramah · 講道記錄"
+                : "Notulensi Rapat · 會議記錄"}
             </span>
-            <span>•</span>
-            <span className="font-mono">KODE: {session.roomCode}</span>
+            <span>·</span>
+            <span className="font-mono text-zinc-500">
+              KODE: {session.roomCode}
+            </span>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">
+          <h2 className="text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl">
             {session.title}
           </h2>
-          <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500">
+          <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-zinc-500 tabular-nums">
             <span>Tanggal: {formatDateTime(session.createdAt)}</span>
             {minutes?.updatedAt && (
               <span>Diperbarui: {formatDateTime(minutes.updatedAt)}</span>
             )}
           </div>
           {session.contextNotes && (
-            <p className="text-xs text-slate-600 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 mt-2">
-              <strong>Konteks:</strong> {session.contextNotes}
+            <p className="mt-3 rounded-lg border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-600">
+              <strong className="font-medium text-zinc-800">Konteks:</strong>{" "}
+              {session.contextNotes}
             </p>
           )}
         </header>
 
         {!minutes ? (
-          <div className="py-12 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center mx-auto">
-              <FileText className="w-6 h-6" />
+          <div className="space-y-4 py-12 text-center">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200/80 bg-zinc-50 text-zinc-400">
+              <FileText className="h-5 w-5" />
             </div>
             <div className="space-y-1">
-              <p className="text-base font-semibold text-slate-800">
+              <p className="text-sm font-semibold text-zinc-900">
                 Notulensi Dwibahasa Belum Dibuat
               </p>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
+              <p className="mx-auto max-w-md text-xs leading-relaxed text-zinc-500">
                 {segments.length === 0
                   ? "Belum ada transkrip pada sesi ini. Rekam atau tambahkan segmen di Operator Studio terlebih dahulu."
                   : `Tersedia ${segments.length} segmen transkrip. Klik tombol "Buat Notulensi Dwibahasa" di atas untuk merangkum otomatis dengan AI.`}
               </p>
             </div>
           </div>
-        ) : (
+        ) : isEditing ? (
+          /* Inline Edit Mode */
           <div className="space-y-8">
-            {/* 1. Ringkasan Eksekutif */}
+            {/* 1. Edit Ringkasan Eksekutif */}
             <section className="space-y-3">
-              <h3 className="text-base font-bold text-slate-900 border-l-4 border-amber-500 pl-3">
-                1. Ringkasan Eksekutif / 摘要總結
+              <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                1. Ringkasan Eksekutif{" "}
+                <span className="font-zh font-normal text-zinc-400">
+                  / 摘要總結
+                </span>
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="rounded-xl bg-stone-50 border border-stone-200 p-4 space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="edit-summary-id"
+                    className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                  >
+                    Bahasa Indonesia
+                  </label>
+                  <textarea
+                    id="edit-summary-id"
+                    rows={5}
+                    value={draftSummaryId}
+                    onChange={(e) => setDraftSummaryId(e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-summary-zh"
+                    className="font-zh block text-[11px] font-medium uppercase tracking-wider text-zinc-500"
+                  >
+                    繁體中文
+                  </label>
+                  <textarea
+                    id="edit-summary-zh"
+                    rows={5}
+                    lang="zh-Hant"
+                    value={draftSummaryZhTw}
+                    onChange={(e) => setDraftSummaryZhTw(e.target.value)}
+                    className="font-zh mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* 2. Edit Poin Pembahasan Utama */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                  2. Poin Pembahasan Utama{" "}
+                  <span className="font-zh font-normal text-zinc-400">
+                    / 重點討論事項
+                  </span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftKeyPoints((prev) => [...prev, { id: "", zhTw: "" }])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah Poin
+                </button>
+              </div>
+
+              {draftKeyPoints.length === 0 ? (
+                <p className="text-xs italic text-zinc-400">
+                  Belum ada poin pembahasan. Klik &ldquo;Tambah Poin&rdquo;.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {draftKeyPoints.map((kp, i) => (
+                    <div
+                      key={i}
+                      className="grid grid-cols-1 gap-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3 md:grid-cols-[1fr_1fr_auto]"
+                    >
+                      <textarea
+                        rows={2}
+                        value={kp.id}
+                        placeholder="Poin pembahasan (Bahasa Indonesia)"
+                        onChange={(e) =>
+                          setDraftKeyPoints((prev) =>
+                            prev.map((item, idx) =>
+                              idx === i ? { ...item, id: e.target.value } : item
+                            )
+                          )
+                        }
+                        className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <textarea
+                        rows={2}
+                        lang="zh-Hant"
+                        value={kp.zhTw}
+                        placeholder="重點討論事項 (繁體中文)"
+                        onChange={(e) =>
+                          setDraftKeyPoints((prev) =>
+                            prev.map((item, idx) =>
+                              idx === i
+                                ? { ...item, zhTw: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        className="font-zh w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftKeyPoints((prev) =>
+                            prev.filter((_, idx) => idx !== i)
+                          )
+                        }
+                        title="Hapus poin"
+                        aria-label={`Hapus poin ${i + 1}`}
+                        className="self-start rounded-lg p-2 text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 3. Edit Keputusan Rapat */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                  3. Keputusan Rapat{" "}
+                  <span className="font-zh font-normal text-zinc-400">
+                    / 會議決議
+                  </span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftDecisions((prev) => [...prev, { id: "", zhTw: "" }])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah Keputusan
+                </button>
+              </div>
+
+              {draftDecisions.length === 0 ? (
+                <p className="text-xs italic text-zinc-400">
+                  Belum ada keputusan. Klik &ldquo;Tambah Keputusan&rdquo;.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {draftDecisions.map((dec, i) => (
+                    <div
+                      key={i}
+                      className="grid grid-cols-1 gap-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3 md:grid-cols-[1fr_1fr_auto]"
+                    >
+                      <textarea
+                        rows={2}
+                        value={dec.id}
+                        placeholder="Keputusan rapat (Bahasa Indonesia)"
+                        onChange={(e) =>
+                          setDraftDecisions((prev) =>
+                            prev.map((item, idx) =>
+                              idx === i ? { ...item, id: e.target.value } : item
+                            )
+                          )
+                        }
+                        className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <textarea
+                        rows={2}
+                        lang="zh-Hant"
+                        value={dec.zhTw}
+                        placeholder="會議決議 (繁體中文)"
+                        onChange={(e) =>
+                          setDraftDecisions((prev) =>
+                            prev.map((item, idx) =>
+                              idx === i
+                                ? { ...item, zhTw: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        className="font-zh w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftDecisions((prev) =>
+                            prev.filter((_, idx) => idx !== i)
+                          )
+                        }
+                        title="Hapus keputusan"
+                        aria-label={`Hapus keputusan ${i + 1}`}
+                        className="self-start rounded-lg p-2 text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* 4. Edit Daftar Tindak Lanjut */}
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                  4. Daftar Tindak Lanjut{" "}
+                  <span className="font-zh font-normal text-zinc-400">
+                    / 待辦事項 (Action Items)
+                  </span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftActionItems((prev) => [
+                      ...prev,
+                      { taskId: "", taskZhTw: "", pic: "", deadline: "" },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah Tugas
+                </button>
+              </div>
+
+              {draftActionItems.length === 0 ? (
+                <p className="text-xs italic text-zinc-400">
+                  Belum ada tindak lanjut. Klik &ldquo;Tambah Tugas&rdquo;.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {draftActionItems.map((item, i) => (
+                    <div
+                      key={i}
+                      className="grid grid-cols-1 gap-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-3 md:grid-cols-[1.2fr_1.2fr_0.7fr_0.7fr_auto]"
+                    >
+                      <input
+                        type="text"
+                        value={item.taskId}
+                        placeholder="Tugas (Bahasa Indonesia)"
+                        onChange={(e) =>
+                          setDraftActionItems((prev) =>
+                            prev.map((row, idx) =>
+                              idx === i
+                                ? { ...row, taskId: e.target.value }
+                                : row
+                            )
+                          )
+                        }
+                        className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        lang="zh-Hant"
+                        value={item.taskZhTw}
+                        placeholder="任務內容 (繁體中文)"
+                        onChange={(e) =>
+                          setDraftActionItems((prev) =>
+                            prev.map((row, idx) =>
+                              idx === i
+                                ? { ...row, taskZhTw: e.target.value }
+                                : row
+                            )
+                          )
+                        }
+                        className="font-zh w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={item.pic}
+                        placeholder="PIC"
+                        onChange={(e) =>
+                          setDraftActionItems((prev) =>
+                            prev.map((row, idx) =>
+                              idx === i ? { ...row, pic: e.target.value } : row
+                            )
+                          )
+                        }
+                        className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={item.deadline}
+                        placeholder="Tenggat"
+                        onChange={(e) =>
+                          setDraftActionItems((prev) =>
+                            prev.map((row, idx) =>
+                              idx === i
+                                ? { ...row, deadline: e.target.value }
+                                : row
+                            )
+                          )
+                        }
+                        className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftActionItems((prev) =>
+                            prev.filter((_, idx) => idx !== i)
+                          )
+                        }
+                        title="Hapus tugas"
+                        aria-label={`Hapus tugas ${i + 1}`}
+                        className="self-center rounded-lg p-2 text-zinc-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : (
+          /* Clean Editorial Read View */
+          <div className="space-y-10">
+            {/* 1. Ringkasan Eksekutif */}
+            <section className="space-y-3.5">
+              <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                1. Ringkasan Eksekutif{" "}
+                <span className="font-zh font-normal text-zinc-400">
+                  / 摘要總結
+                </span>
+              </h3>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-1.5 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-5">
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                     Bahasa Indonesia
                   </p>
-                  <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                  <p className="whitespace-pre-line text-sm leading-relaxed text-zinc-800">
                     {minutes.summaryId || "-"}
                   </p>
                 </div>
-                <div className="rounded-xl bg-amber-50/40 border border-amber-200/70 p-4 space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800/80">
+                <div className="space-y-1.5 rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-5">
+                  <p className="font-zh text-[11px] font-medium uppercase tracking-wider text-zinc-400">
                     繁體中文
                   </p>
                   <p
-                    className="text-sm text-slate-900 leading-relaxed whitespace-pre-line"
+                    className="font-zh whitespace-pre-line text-sm leading-relaxed text-zinc-900"
                     lang="zh-Hant"
                   >
                     {minutes.summaryZhTw || "-"}
@@ -426,29 +909,32 @@ export default function SessionMinutesPage() {
             </section>
 
             {/* 2. Poin Pembahasan Utama */}
-            <section className="space-y-3">
-              <h3 className="text-base font-bold text-slate-900 border-l-4 border-amber-500 pl-3">
-                2. Poin Pembahasan Utama / 重點討論事項
+            <section className="space-y-3.5">
+              <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                2. Poin Pembahasan Utama{" "}
+                <span className="font-zh font-normal text-zinc-400">
+                  / 重點討論事項
+                </span>
               </h3>
               {minutes.keyPoints.length === 0 ? (
-                <p className="text-sm text-slate-500 italic">
+                <p className="text-sm italic text-zinc-400">
                   Tidak ada poin pembahasan tercatat.
                 </p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200/80">
                   {minutes.keyPoints.map((kp, i) => (
                     <div
                       key={i}
-                      className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-stone-200 p-3.5"
+                      className="print-avoid-break grid grid-cols-1 gap-3 p-4 md:grid-cols-2"
                     >
-                      <div className="flex gap-2.5 text-sm text-slate-800">
-                        <span className="font-mono text-xs font-bold text-amber-700 mt-0.5">
+                      <div className="flex gap-2.5 text-sm text-zinc-800">
+                        <span className="mt-0.5 font-mono text-xs font-medium text-zinc-400 tabular-nums">
                           {i + 1}.
                         </span>
                         <span className="leading-relaxed">{kp.id}</span>
                       </div>
                       <div
-                        className="text-sm text-slate-900 leading-relaxed md:border-l md:border-stone-200 md:pl-3"
+                        className="font-zh text-sm leading-relaxed text-zinc-900 md:border-l md:border-zinc-200/80 md:pl-4"
                         lang="zh-Hant"
                       >
                         {kp.zhTw}
@@ -460,29 +946,32 @@ export default function SessionMinutesPage() {
             </section>
 
             {/* 3. Keputusan Rapat */}
-            <section className="space-y-3">
-              <h3 className="text-base font-bold text-slate-900 border-l-4 border-amber-500 pl-3">
-                3. Keputusan Rapat / 會議決議
+            <section className="space-y-3.5">
+              <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                3. Keputusan Rapat{" "}
+                <span className="font-zh font-normal text-zinc-400">
+                  / 會議決議
+                </span>
               </h3>
               {minutes.decisions.length === 0 ? (
-                <p className="text-sm text-slate-500 italic">
+                <p className="text-sm italic text-zinc-400">
                   Tidak ada keputusan khusus tercatat.
                 </p>
               ) : (
-                <div className="space-y-2.5">
+                <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200/80 bg-zinc-50/40">
                   {minutes.decisions.map((dec, i) => (
                     <div
                       key={i}
-                      className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-stone-200 p-3.5 bg-stone-50/50"
+                      className="print-avoid-break grid grid-cols-1 gap-3 p-4 md:grid-cols-2"
                     >
-                      <div className="flex gap-2.5 text-sm text-slate-800">
-                        <span className="font-mono text-xs font-bold text-emerald-700 mt-0.5">
+                      <div className="flex gap-2.5 text-sm text-zinc-800">
+                        <span className="mt-0.5 font-mono text-xs font-medium text-zinc-400 tabular-nums">
                           {i + 1}.
                         </span>
                         <span className="leading-relaxed">{dec.id}</span>
                       </div>
                       <div
-                        className="text-sm text-slate-900 leading-relaxed md:border-l md:border-stone-200 md:pl-3"
+                        className="font-zh text-sm leading-relaxed text-zinc-900 md:border-l md:border-zinc-200/80 md:pl-4"
                         lang="zh-Hant"
                       >
                         {dec.zhTw}
@@ -494,49 +983,52 @@ export default function SessionMinutesPage() {
             </section>
 
             {/* 4. Daftar Tindak Lanjut / Action Items */}
-            <section className="space-y-3">
-              <h3 className="text-base font-bold text-slate-900 border-l-4 border-amber-500 pl-3">
-                4. Daftar Tindak Lanjut / 待辦事項 (Action Items)
+            <section className="space-y-3.5">
+              <h3 className="text-sm font-semibold tracking-tight text-zinc-900">
+                4. Daftar Tindak Lanjut{" "}
+                <span className="font-zh font-normal text-zinc-400">
+                  / 待辦事項 (Action Items)
+                </span>
               </h3>
               {minutes.actionItems.length === 0 ? (
-                <p className="text-sm text-slate-500 italic">
+                <p className="text-sm italic text-zinc-400">
                   Tidak ada daftar tindak lanjut tercatat.
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-stone-200">
-                  <table className="w-full text-left text-sm border-collapse">
+                <div className="overflow-x-auto rounded-xl border border-zinc-200/80">
+                  <table className="w-full border-collapse text-left text-sm">
                     <thead>
-                      <tr className="bg-stone-100 text-xs uppercase tracking-wider text-slate-600 border-b border-stone-200">
-                        <th className="py-2.5 px-3 font-semibold">#</th>
-                        <th className="py-2.5 px-3 font-semibold">
+                      <tr className="border-b border-zinc-200/80 bg-zinc-50/80 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                        <th className="px-3.5 py-2.5">#</th>
+                        <th className="px-3.5 py-2.5">
                           Tugas (Bahasa Indonesia)
                         </th>
-                        <th className="py-2.5 px-3 font-semibold">
+                        <th className="font-zh px-3.5 py-2.5">
                           任務內容 (繁體中文)
                         </th>
-                        <th className="py-2.5 px-3 font-semibold">PIC</th>
-                        <th className="py-2.5 px-3 font-semibold">Tenggat</th>
+                        <th className="px-3.5 py-2.5">PIC</th>
+                        <th className="px-3.5 py-2.5">Tenggat</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-stone-200">
+                    <tbody className="divide-y divide-zinc-100">
                       {minutes.actionItems.map((item, i) => (
                         <tr key={i} className="align-top">
-                          <td className="py-2.5 px-3 font-mono text-xs text-slate-500">
+                          <td className="px-3.5 py-3 font-mono text-xs text-zinc-400 tabular-nums">
                             {i + 1}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-800">
+                          <td className="px-3.5 py-3 leading-relaxed text-zinc-800">
                             {item.taskId}
                           </td>
                           <td
-                            className="py-2.5 px-3 text-slate-900"
+                            className="font-zh px-3.5 py-3 leading-relaxed text-zinc-900"
                             lang="zh-Hant"
                           >
                             {item.taskZhTw}
                           </td>
-                          <td className="py-2.5 px-3 font-medium text-slate-700 whitespace-nowrap">
+                          <td className="whitespace-nowrap px-3.5 py-3 font-medium text-zinc-700">
                             {item.pic || "-"}
                           </td>
-                          <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                          <td className="whitespace-nowrap px-3.5 py-3 text-zinc-500 tabular-nums">
                             {item.deadline || "-"}
                           </td>
                         </tr>
@@ -550,25 +1042,28 @@ export default function SessionMinutesPage() {
         )}
 
         {/* 5. Lampiran Transkrip Lengkap Ber-timestamp (collapsible on screen, always expanded on print) */}
-        <section className="pt-4 border-t border-stone-200 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900 border-l-4 border-stone-400 pl-3">
-              Lampiran: Transkrip Lengkap ({segments.length} segmen) / 完整逐字稿
+        <section className="space-y-3.5 border-t border-zinc-200/80 pt-6">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold tracking-tight text-zinc-900 tabular-nums">
+              Lampiran: Transkrip Lengkap ({segments.length} segmen){" "}
+              <span className="font-zh font-normal text-zinc-400">
+                / 完整逐字稿
+              </span>
             </h3>
             <button
               type="button"
               onClick={() => setTranscriptOpen((v) => !v)}
-              className="no-print inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-stone-200 text-xs font-medium text-slate-700 hover:bg-stone-100 transition"
+              className="no-print inline-flex items-center gap-1 rounded-lg border border-zinc-200/80 px-3 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900"
             >
               {transcriptOpen ? (
                 <>
                   Sembunyikan
-                  <ChevronUp className="w-4 h-4" />
+                  <ChevronUp className="h-3.5 w-3.5" />
                 </>
               ) : (
                 <>
                   Tampilkan Transkrip
-                  <ChevronDown className="w-4 h-4" />
+                  <ChevronDown className="h-3.5 w-3.5" />
                 </>
               )}
             </button>
@@ -577,35 +1072,35 @@ export default function SessionMinutesPage() {
           <div
             className={`${
               transcriptOpen ? "block" : "hidden print:block"
-            } space-y-2.5`}
+            } divide-y divide-zinc-100 rounded-xl border border-zinc-200/80`}
           >
             {segments.length === 0 ? (
-              <p className="text-sm text-slate-500 italic">
+              <p className="p-4 text-sm italic text-zinc-400">
                 Belum ada segmen transkrip.
               </p>
             ) : (
               segments.map((seg) => (
                 <div
                   key={seg.id}
-                  className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-xl border border-stone-200 p-3 text-xs sm:text-sm"
+                  className="print-avoid-break grid grid-cols-1 gap-3 p-3.5 text-xs sm:text-sm md:grid-cols-2"
                 >
                   <div className="space-y-1">
-                    <div className="text-[11px] font-mono text-slate-400">
-                      #{seg.seq} • {formatTime(seg.createdAt)}
+                    <div className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                      #{seg.seq} · {formatTime(seg.createdAt)}
                     </div>
-                    <p className="text-slate-800 leading-relaxed">
+                    <p className="leading-relaxed text-zinc-800">
                       {seg.textId}
                     </p>
                   </div>
                   <div
-                    className="space-y-1 md:border-l md:border-stone-200 md:pl-3"
+                    className="space-y-1 md:border-l md:border-zinc-200/80 md:pl-4"
                     lang="zh-Hant"
                   >
-                    <p className="text-slate-900 font-medium leading-relaxed">
+                    <p className="font-zh font-medium leading-relaxed text-zinc-900">
                       {seg.textZhTw}
                     </p>
                     {seg.pinyin && (
-                      <p className="text-xs text-amber-700/80">{seg.pinyin}</p>
+                      <p className="text-xs text-zinc-500">{seg.pinyin}</p>
                     )}
                   </div>
                 </div>
@@ -614,6 +1109,6 @@ export default function SessionMinutesPage() {
           </div>
         </section>
       </article>
-    </div>
+    </main>
   );
 }

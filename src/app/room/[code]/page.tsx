@@ -1,61 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowDown,
+  Lock,
   Minus,
   Plus,
   Radio,
   Type,
-  WifiOff,
-  Lock,
   Unlock,
+  WifiOff,
 } from "lucide-react";
-import type {
-  DetectedLanguage,
-  SessionMode,
-  SessionStatus,
-  TranslationDirection,
-} from "@/db/schema";
-
-interface SessionData {
-  id: string;
-  roomCode: string;
-  title: string;
-  mode: SessionMode;
-  direction: TranslationDirection;
-  status: SessionStatus;
-  contextNotes: string;
-  createdAt: string;
-  endedAt: string | null;
-}
-
-interface SegmentData {
-  id: string;
-  sessionId: string;
-  seq: number;
-  detectedLang: DetectedLanguage;
-  sourceText: string;
-  textId: string;
-  textZhTw: string;
-  pinyin: string;
-  createdAt: string;
-}
+import {
+  useSessionStream,
+  type SegmentData,
+  type SessionData,
+  type SessionStatusUpdate,
+} from "@/hooks/useSessionStream";
+import { useWakeLock } from "@/hooks/useWakeLock";
 
 type DisplayFilter = "bilingual" | "id" | "zh";
-
-function mergeSegments(
-  prev: SegmentData[],
-  incoming: SegmentData[]
-): SegmentData[] {
-  if (incoming.length === 0) return prev;
-  const map = new Map<string, SegmentData>();
-  for (const item of prev) map.set(item.id, item);
-  for (const item of incoming) map.set(item.id, item);
-  return Array.from(map.values()).sort((a, b) => a.seq - b.seq);
-}
 
 function formatTime(iso: string): string {
   try {
@@ -74,10 +40,9 @@ export default function RoomMobilePage() {
   const roomCode = (params?.code ?? "").trim().toUpperCase();
 
   const [session, setSession] = useState<SessionData | null>(null);
-  const [segments, setSegments] = useState<SegmentData[]>([]);
+  const [initialSegments, setInitialSegments] = useState<SegmentData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [connected, setConnected] = useState(false);
 
   // Audience controls
   const [filter, setFilter] = useState<DisplayFilter>("bilingual");
@@ -86,13 +51,29 @@ export default function RoomMobilePage() {
   const [autoScroll, setAutoScroll] = useState<boolean>(true);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  const lastSeqRef = useRef(0);
 
-  useEffect(() => {
-    if (segments.length > 0) {
-      lastSeqRef.current = segments[segments.length - 1].seq;
-    }
-  }, [segments]);
+  // Keep audience phone screen awake while following live translation
+  useWakeLock(true);
+
+  const handleStatusUpdate = useCallback((patch: SessionStatusUpdate) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        status: patch.status ?? prev.status,
+        direction: patch.direction ?? prev.direction,
+        title: patch.title ?? prev.title,
+        endedAt: patch.endedAt !== undefined ? patch.endedAt : prev.endedAt,
+      };
+    });
+  }, []);
+
+  const { segments, connected } = useSessionStream({
+    sessionId: session?.id ?? "",
+    initialSegments,
+    enabled: Boolean(session?.id),
+    onStatusUpdate: handleStatusUpdate,
+  });
 
   // Initial room lookup
   useEffect(() => {
@@ -112,13 +93,10 @@ export default function RoomMobilePage() {
       .then((data) => {
         if (!active) return;
         setSession(data.session ?? null);
-        const initial: SegmentData[] = Array.isArray(data.segments)
+        const loaded: SegmentData[] = Array.isArray(data.segments)
           ? data.segments
           : [];
-        setSegments(initial);
-        if (initial.length > 0) {
-          lastSeqRef.current = initial[initial.length - 1].seq;
-        }
+        setInitialSegments(loaded);
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -131,63 +109,6 @@ export default function RoomMobilePage() {
       active = false;
     };
   }, [roomCode]);
-
-  // Subscribe to SSE stream once session.id is known
-  useEffect(() => {
-    if (!session?.id) return;
-    const url = `/api/sessions/${encodeURIComponent(session.id)}/stream?afterSeq=${lastSeqRef.current}`;
-    const es = new EventSource(url);
-
-    const handlePayload = (raw: string) => {
-      try {
-        const parsed = JSON.parse(raw);
-        if (!parsed) return;
-        if (parsed.type === "segment" && parsed.segment) {
-          setSegments((prev) => mergeSegments(prev, [parsed.segment]));
-        } else if (parsed.type === "segments" && Array.isArray(parsed.segments)) {
-          setSegments((prev) => mergeSegments(prev, parsed.segments));
-        } else if (parsed.type === "status" && parsed.status) {
-          setSession((prev) =>
-            prev ? { ...prev, status: parsed.status } : prev
-          );
-        } else if (parsed.type === "session" && parsed.session) {
-          setSession(parsed.session);
-        } else if (parsed.id && typeof parsed.seq === "number") {
-          setSegments((prev) => mergeSegments(prev, [parsed]));
-        } else if (Array.isArray(parsed)) {
-          setSegments((prev) => mergeSegments(prev, parsed));
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    es.onopen = () => setConnected(true);
-    es.onerror = () => setConnected(false);
-    es.onmessage = (e) => handlePayload(e.data);
-    es.addEventListener("segment", (e) =>
-      handlePayload((e as MessageEvent).data)
-    );
-    es.addEventListener("segments", (e) =>
-      handlePayload((e as MessageEvent).data)
-    );
-    es.addEventListener("status", (e) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data);
-        const nextStatus = typeof data === "string" ? data : data?.status;
-        if (nextStatus) {
-          setSession((prev) => (prev ? { ...prev, status: nextStatus } : prev));
-        }
-      } catch {
-        // ignore
-      }
-    });
-
-    return () => {
-      es.close();
-      setConnected(false);
-    };
-  }, [session?.id]);
 
   // Auto-scroll when new segments arrive
   useEffect(() => {
@@ -208,11 +129,15 @@ export default function RoomMobilePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-stone-50 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-[#fafafa] flex items-center justify-center p-6">
         <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-4 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm text-slate-600">
-            Menghubungkan ke ruangan <span className="font-mono font-bold">{roomCode}</span>...
+          <div className="w-7 h-7 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm text-zinc-500">
+            Menghubungkan ke ruangan{" "}
+            <span className="font-mono font-semibold text-zinc-800">
+              {roomCode}
+            </span>
+            ...
           </p>
         </div>
       </div>
@@ -221,13 +146,14 @@ export default function RoomMobilePage() {
 
   if (error || !session) {
     return (
-      <div className="min-h-screen bg-stone-50 flex items-center justify-center p-6">
-        <div className="max-w-sm w-full bg-white rounded-2xl border border-stone-200 p-6 text-center space-y-4 shadow-sm">
-          <h1 className="text-lg font-semibold text-slate-900">
+      <div className="min-h-screen bg-[#fafafa] flex items-center justify-center p-6">
+        <div className="max-w-sm w-full bg-white rounded-2xl border border-zinc-200/80 p-6 text-center space-y-4 shadow-xs">
+          <h1 className="text-base font-semibold text-zinc-900">
             Ruangan Tidak Ditemukan
           </h1>
-          <p className="text-sm text-slate-600">
-            {error || `Kode ruangan "${roomCode}" tidak tersedia atau sudah dihapus.`}
+          <p className="text-sm text-zinc-500">
+            {error ||
+              `Kode ruangan "${roomCode}" tidak tersedia atau sudah dihapus.`}
           </p>
           <Link
             href="/"
@@ -241,24 +167,24 @@ export default function RoomMobilePage() {
   }
 
   return (
-    <div className="min-h-screen bg-stone-50 text-slate-900 flex flex-col">
-      {/* Sticky Mobile-First Header */}
-      <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-200 shadow-xs">
+    <div className="min-h-screen bg-[#fafafa] text-zinc-900 flex flex-col">
+      {/* Sticky Minimalist Mobile-First Header */}
+      <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-zinc-200/80">
         <div className="max-w-3xl mx-auto px-4 pt-3 pb-2.5 space-y-2.5">
           {/* Title & Status */}
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-2">
               {session.status === "live" ? (
-                <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   LIVE
                 </span>
               ) : (
-                <span className="shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-200 text-slate-600">
+                <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-zinc-100 text-zinc-600">
                   SELESAI
                 </span>
               )}
-              <h1 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
+              <h1 className="text-sm sm:text-base font-semibold text-zinc-900 truncate tracking-tight">
                 {session.title}
               </h1>
             </div>
@@ -270,7 +196,7 @@ export default function RoomMobilePage() {
                   aria-label="Menyambung ulang"
                 />
               )}
-              <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+              <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 border border-zinc-200/80">
                 {session.roomCode}
               </span>
             </div>
@@ -278,22 +204,23 @@ export default function RoomMobilePage() {
 
           {/* Compact Controls Bar */}
           <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5">
-            {/* Language Display Filter */}
-            <div className="inline-flex rounded-xl bg-stone-100 p-0.5 border border-stone-200 shrink-0">
+            {/* Segmented Language Display Filter */}
+            <div className="inline-flex rounded-lg bg-zinc-100 p-0.5 border border-zinc-200/70 shrink-0">
               {(
                 [
                   { key: "bilingual", label: "Dwibahasa" },
-                  { key: "id", label: "Indonesia" },
+                  { key: "id", label: "ID" },
                   { key: "zh", label: "繁體中文" },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.key}
+                  type="button"
                   onClick={() => setFilter(opt.key)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition ${
                     filter === opt.key
-                      ? "bg-white text-amber-800 shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-white text-zinc-900 shadow-xs"
+                      : "text-zinc-500 hover:text-zinc-800"
                   }`}
                 >
                   {opt.label}
@@ -305,11 +232,12 @@ export default function RoomMobilePage() {
             <div className="flex items-center gap-1.5 shrink-0">
               {filter !== "id" && (
                 <button
+                  type="button"
                   onClick={() => setShowPinyin((v) => !v)}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition ${
                     showPinyin
-                      ? "bg-amber-50 border-amber-300 text-amber-800"
-                      : "bg-white border-stone-200 text-slate-500"
+                      ? "bg-amber-50 border-amber-200/80 text-amber-800"
+                      : "bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-800"
                   }`}
                   title="Tampilkan Pinyin"
                 >
@@ -318,19 +246,21 @@ export default function RoomMobilePage() {
                 </button>
               )}
 
-              <div className="inline-flex items-center rounded-lg border border-stone-200 bg-white overflow-hidden">
+              <div className="inline-flex items-center rounded-lg border border-zinc-200/80 bg-white overflow-hidden">
                 <button
+                  type="button"
                   onClick={() => setFontStep((s) => Math.max(0, s - 1))}
                   disabled={fontStep === 0}
-                  className="px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-stone-100 disabled:opacity-35"
+                  className="px-2 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-35 transition"
                   aria-label="Perkecil teks"
                 >
                   <Minus className="w-3 h-3 inline" />A
                 </button>
                 <button
+                  type="button"
                   onClick={() => setFontStep((s) => Math.min(3, s + 1))}
                   disabled={fontStep === 3}
-                  className="px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-stone-100 border-l border-stone-200 disabled:opacity-35"
+                  className="px-2 py-1 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 border-l border-zinc-200/80 disabled:opacity-35 transition"
                   aria-label="Perbesar teks"
                 >
                   A<Plus className="w-3 h-3 inline" />
@@ -338,11 +268,12 @@ export default function RoomMobilePage() {
               </div>
 
               <button
+                type="button"
                 onClick={() => setAutoScroll((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition ${
                   autoScroll
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                    : "bg-white border-stone-200 text-slate-500"
+                    ? "bg-emerald-50 border-emerald-200/80 text-emerald-700"
+                    : "bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-800"
                 }`}
                 title="Gulir otomatis ke terjemahan terbaru"
               >
@@ -362,13 +293,13 @@ export default function RoomMobilePage() {
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-4 pb-20">
         {segments.length === 0 ? (
           <div className="my-16 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
-              <Radio className="w-6 h-6 animate-pulse" />
+            <div className="w-11 h-11 rounded-xl bg-white border border-zinc-200/80 text-amber-600 flex items-center justify-center mx-auto shadow-xs">
+              <Radio className="w-5 h-5 animate-pulse" />
             </div>
-            <p className="text-base font-medium text-slate-700">
+            <p className="text-sm font-medium text-zinc-700">
               Terjemahan langsung akan muncul di sini
             </p>
-            <p className="text-sm text-slate-500" lang="zh-Hant">
+            <p className="text-sm text-zinc-500 font-zh" lang="zh-Hant">
               即時翻譯內容將會顯示於此，請稍候⋯
             </p>
           </div>
@@ -379,25 +310,27 @@ export default function RoomMobilePage() {
               return (
                 <article
                   key={seg.id}
-                  className={`rounded-2xl p-4 bg-white border transition ${
+                  className={`rounded-xl p-4 bg-white border transition ${
                     isLatest
-                      ? "border-amber-300 ring-1 ring-amber-200/70 shadow-sm"
-                      : "border-stone-200/90"
+                      ? "border-amber-300/90 ring-1 ring-amber-200/50 shadow-xs"
+                      : "border-zinc-200/80"
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-2">
-                    <span className="font-mono font-medium text-slate-500">
+                  <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-2">
+                    <span className="font-mono tabular-nums font-medium text-zinc-500">
                       #{seg.seq}
                     </span>
                     <div className="flex items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded bg-stone-100 text-slate-600 font-medium">
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-medium">
                         {seg.detectedLang === "zh-TW"
                           ? "繁中"
                           : seg.detectedLang === "mixed"
-                          ? "ID/繁中"
-                          : "ID"}
+                            ? "ID/繁中"
+                            : "ID"}
                       </span>
-                      <span>{formatTime(seg.createdAt)}</span>
+                      <span className="tabular-nums">
+                        {formatTime(seg.createdAt)}
+                      </span>
                     </div>
                   </div>
 
@@ -405,7 +338,7 @@ export default function RoomMobilePage() {
                     {(filter === "bilingual" || filter === "zh") &&
                       seg.textZhTw && (
                         <p
-                          className={`${fontSizes.zh} font-semibold text-slate-900 leading-relaxed`}
+                          className={`${fontSizes.zh} font-semibold text-zinc-900 leading-relaxed font-zh`}
                           lang="zh-Hant"
                         >
                           {seg.textZhTw}
@@ -416,7 +349,7 @@ export default function RoomMobilePage() {
                       showPinyin &&
                       seg.pinyin && (
                         <p
-                          className={`${fontSizes.pinyin} text-amber-700/90 leading-relaxed`}
+                          className={`${fontSizes.pinyin} text-amber-700/85 leading-relaxed`}
                         >
                           {seg.pinyin}
                         </p>
@@ -425,9 +358,9 @@ export default function RoomMobilePage() {
                     {(filter === "bilingual" || filter === "id") &&
                       seg.textId && (
                         <p
-                          className={`${fontSizes.id} text-slate-700 leading-relaxed ${
+                          className={`${fontSizes.id} text-zinc-700 leading-relaxed ${
                             filter === "bilingual"
-                              ? "pt-1.5 border-t border-stone-100"
+                              ? "pt-2 border-t border-zinc-100"
                               : ""
                           }`}
                         >
@@ -446,6 +379,7 @@ export default function RoomMobilePage() {
       {/* Jump to latest button when autoScroll is off */}
       {!autoScroll && segments.length > 3 && (
         <button
+          type="button"
           onClick={() => {
             setAutoScroll(true);
             bottomRef.current?.scrollIntoView({
