@@ -2,17 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Cpu,
   Eye,
   EyeOff,
   KeyRound,
   Loader2,
+  Mic,
   PlugZap,
   RefreshCw,
   Save,
   Sliders,
   Sparkles,
+  Volume2,
   XCircle,
 } from "lucide-react";
 
@@ -31,6 +34,7 @@ interface PublicAppConfig {
   nvidiaKeyPreview: string;
   vadSilenceMs: number;
   vadMaxChunkMs: number;
+  vadRmsThreshold?: number;
 }
 
 interface ProviderModelInfo {
@@ -85,23 +89,37 @@ function ModelSelectorField(props: {
     );
   });
 
+  const selectedModelInfo = props.models.find((m) => m.id === props.value);
+  const supportsAudio = selectedModelInfo?.supportsAudio === true;
+  const isNonAudio =
+    selectedModelInfo?.supportsAudio === false ||
+    props.value.trim() === "meta/llama-3.3-70b-instruct";
+
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label
-          htmlFor={props.id}
-          className="block text-xs font-semibold text-stone-700"
-        >
-          {props.label}
-        </label>
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor={props.id}
+            className="block text-xs font-medium text-zinc-700"
+          >
+            {props.label}
+          </label>
+          {supportsAudio && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200/80">
+              <Volume2 className="h-3 w-3" />
+              Audio ✓
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={props.onLoadModels}
           disabled={props.loadingModels}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-semibold text-stone-700 transition-colors hover:bg-stone-100 disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-60"
         >
           <RefreshCw
-            className={`h-3 w-3 ${props.loadingModels ? "animate-spin text-amber-700" : ""}`}
+            className={`h-3 w-3 ${props.loadingModels ? "animate-spin text-amber-600" : ""}`}
           />
           {props.loadingModels ? "Memuat model..." : "Muat dari Provider"}
         </button>
@@ -113,17 +131,29 @@ function ModelSelectorField(props: {
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
         placeholder={props.placeholder}
-        className="mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 font-mono text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+        className="mt-1.5 w-full rounded-lg border border-zinc-200 bg-white px-3.5 py-2 font-mono text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
       />
+
+      {isNonAudio && (
+        <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-amber-200/90 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+          <p className="leading-relaxed">
+            Model yang dipilih tidak mendukung input audio langsung. Rekaman
+            suara live memerlukan model yang mendukung audio (bertanda{" "}
+            <strong className="font-semibold">Audio ✓</strong>). Model ini tetap
+            dapat digunakan untuk terjemahan teks dan pembuatan notulensi.
+          </p>
+        </div>
+      )}
 
       {props.modelsError && (
         <p className="mt-1.5 text-xs text-red-600">{props.modelsError}</p>
       )}
 
       {props.models.length > 0 && (
-        <div className="mt-2.5 space-y-2 rounded-xl border border-stone-200 bg-stone-50/70 p-3">
+        <div className="mt-3 space-y-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/60 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-stone-600">
+            <span className="text-[11px] font-medium text-zinc-500 tabular-nums">
               Model tersedia dari provider ({filteredModels.length}/
               {props.models.length})
             </span>
@@ -133,7 +163,7 @@ function ModelSelectorField(props: {
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Cari model..."
-                className="w-44 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-800 focus:border-amber-600 focus:outline-none"
+                className="w-44 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none"
               />
             )}
           </div>
@@ -146,35 +176,48 @@ function ModelSelectorField(props: {
             onChange={(e) => {
               if (e.target.value) props.onChange(e.target.value);
             }}
-            className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 focus:border-amber-600 focus:outline-none"
+            className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-amber-600 focus:outline-none"
           >
             <option value="">-- Pilih model dari daftar provider --</option>
             {filteredModels.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.id}
-                {m.supportsAudio ? " [Audio]" : ""}
+                {m.supportsAudio ? " — Audio ✓" : ""}
               </option>
             ))}
           </select>
         </div>
       )}
 
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] text-stone-500">Preset:</span>
-        {props.presets.map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            onClick={() => props.onChange(preset)}
-            className={`rounded-md px-2 py-0.5 font-mono text-[11px] transition-colors ${
-              props.value === preset
-                ? "bg-amber-700 text-white"
-                : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-            }`}
-          >
-            {preset}
-          </button>
-        ))}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] text-zinc-400">Preset:</span>
+        {props.presets.map((preset) => {
+          const presetInfo = props.models.find((m) => m.id === preset);
+          const isSelected = props.value === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => props.onChange(preset)}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                isSelected
+                  ? "bg-amber-600 text-white"
+                  : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200/80 hover:text-zinc-900"
+              }`}
+            >
+              <span>{preset}</span>
+              {presetInfo?.supportsAudio && (
+                <span
+                  className={`font-sans text-[10px] ${
+                    isSelected ? "text-amber-100" : "text-emerald-700"
+                  }`}
+                >
+                  Audio ✓
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
@@ -198,7 +241,9 @@ export default function SettingsPage() {
   );
   const [vadSilenceMs, setVadSilenceMs] = useState(900);
   const [vadMaxChunkMs, setVadMaxChunkMs] = useState(7000);
+  const [vadRmsThreshold, setVadRmsThreshold] = useState(0.015);
 
+  // Preserve ref so typing API keys never triggers settings reload
   const apiKeysRef = useRef({
     gemini: "",
     openrouter: "",
@@ -271,6 +316,12 @@ export default function SettingsPage() {
     );
     setVadMaxChunkMs(
       typeof cfg.vadMaxChunkMs === "number" ? cfg.vadMaxChunkMs : 7000
+    );
+    setVadRmsThreshold(
+      typeof cfg.vadRmsThreshold === "number" &&
+        Number.isFinite(cfg.vadRmsThreshold)
+        ? cfg.vadRmsThreshold
+        : 0.015
     );
   }, []);
 
@@ -374,6 +425,7 @@ export default function SettingsPage() {
         nvidiaModel: nvidiaModel.trim() || "meta/llama-3.3-70b-instruct",
         vadSilenceMs,
         vadMaxChunkMs,
+        vadRmsThreshold,
       };
       if (savedGeminiKey) {
         payload.geminiApiKey = geminiApiKey.trim();
@@ -503,8 +555,8 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
-        <div className="flex items-center justify-center rounded-2xl border border-stone-200 bg-white py-16 text-stone-500">
-          <Loader2 className="mr-2.5 h-5 w-5 animate-spin text-amber-600" />
+        <div className="flex items-center justify-center rounded-xl border border-zinc-200/80 bg-white py-16 text-zinc-500">
+          <Loader2 className="mr-2.5 h-4 w-4 animate-spin text-amber-600" />
           <span className="text-sm">Memuat pengaturan...</span>
         </div>
       </main>
@@ -512,69 +564,74 @@ export default function SettingsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:py-10">
+    <main className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:py-12">
       <div className="mb-8">
-        <p className="font-zh text-xs font-semibold uppercase tracking-widest text-amber-700">
+        <p className="font-zh text-xs font-medium tracking-wide text-zinc-400">
           Konfigurasi AI &amp; Audio · 系統設定
         </p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl">
+        <h1 className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-900 sm:text-3xl">
           Pengaturan
         </h1>
-        <p className="mt-1.5 text-sm text-stone-600">
-          Pilih penyedia AI aktif (Google Gemini Direct, OpenRouter, atau NVIDIA
-          NIM), muat daftar model dari provider, atur API Key, serta sesuaikan
-          parameter deteksi suara (VAD).
+        <p className="mt-2 text-sm leading-relaxed text-zinc-600">
+          Pilih penyedia AI aktif, atur model &amp; API Key, serta sesuaikan
+          sensitivitas deteksi suara (VAD).
         </p>
       </div>
 
       <form onSubmit={handleSave} className="space-y-6">
-        {/* Provider Selection Cards */}
-        <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs">
-          <div className="mb-4 flex items-center gap-2">
-            <Cpu className="h-5 w-5 text-amber-700" />
-            <h2 className="text-base font-bold text-stone-900">
-              Penyedia AI Aktif
-            </h2>
+        {/* Section 1: Provider AI */}
+        <section className="rounded-xl border border-zinc-200/80 bg-white p-6 shadow-xs">
+          <div className="mb-4 flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600">
+              <Cpu className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Provider AI
+              </h2>
+              <p className="text-xs text-zinc-500">
+                Pilih penyedia AI aktif untuk transkrip, terjemahan, dan
+                notulensi.
+              </p>
+            </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-3">
             {/* Google Gemini Direct */}
             <button
               type="button"
               onClick={() => setAiProvider("gemini")}
-              className={`flex flex-col rounded-xl border-2 p-4 text-left transition-all ${
+              className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
                 aiProvider === "gemini"
-                  ? "border-amber-600 bg-amber-50/50 shadow-xs"
-                  : "border-stone-200 bg-white hover:border-stone-300"
+                  ? "border-amber-600 bg-amber-50/40 ring-1 ring-amber-600/20"
+                  : "border-zinc-200/80 bg-white hover:border-zinc-300"
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-sm font-bold text-stone-900">
-                  <Sparkles className="h-4 w-4 text-amber-600" />
-                  Google Gemini API (Direct)
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-900">
+                  <Sparkles className="h-3.5 w-3.5 text-zinc-500" />
+                  Gemini Direct
                 </span>
                 <span
-                  className={`h-4 w-4 rounded-full border-2 ${
+                  className={`h-3.5 w-3.5 shrink-0 rounded-full border-2 ${
                     aiProvider === "gemini"
-                      ? "border-amber-600 bg-amber-600 ring-2 ring-amber-200"
-                      : "border-stone-300"
+                      ? "border-amber-600 bg-amber-600"
+                      : "border-zinc-300"
                   }`}
                 />
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-stone-600">
-                Koneksi langsung ke Google AI Studio. Latensi rendah, dukungan
-                audio multimodal native terbaik untuk Bahasa Indonesia &amp;{" "}
+              <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                Google AI Studio. Latensi rendah, dukungan audio multimodal
+                native terbaik untuk ID &amp;{" "}
                 <span className="font-zh">繁體中文</span>.
               </p>
               <div className="mt-3 text-[11px] font-medium">
                 {hasGeminiKey ? (
                   <span className="text-emerald-700">
-                    ✓ API Key tersimpan ({geminiKeyPreview || "terkonfigurasi"})
+                    ✓ Key tersimpan ({geminiKeyPreview || "aktif"})
                   </span>
                 ) : (
-                  <span className="text-amber-700">
-                    • API Key belum diisi
-                  </span>
+                  <span className="text-zinc-400">• Key belum diisi</span>
                 )}
               </div>
             </button>
@@ -583,39 +640,36 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => setAiProvider("openrouter")}
-              className={`flex flex-col rounded-xl border-2 p-4 text-left transition-all ${
+              className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
                 aiProvider === "openrouter"
-                  ? "border-amber-600 bg-amber-50/50 shadow-xs"
-                  : "border-stone-200 bg-white hover:border-stone-300"
+                  ? "border-amber-600 bg-amber-50/40 ring-1 ring-amber-600/20"
+                  : "border-zinc-200/80 bg-white hover:border-zinc-300"
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-sm font-bold text-stone-900">
-                  <KeyRound className="h-4 w-4 text-stone-700" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-900">
+                  <KeyRound className="h-3.5 w-3.5 text-zinc-500" />
                   OpenRouter
                 </span>
                 <span
-                  className={`h-4 w-4 rounded-full border-2 ${
+                  className={`h-3.5 w-3.5 shrink-0 rounded-full border-2 ${
                     aiProvider === "openrouter"
-                      ? "border-amber-600 bg-amber-600 ring-2 ring-amber-200"
-                      : "border-stone-300"
+                      ? "border-amber-600 bg-amber-600"
+                      : "border-zinc-300"
                   }`}
                 />
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-stone-600">
-                Satu gateway API untuk berbagai model audio &amp; teks (Gemini
-                via OpenRouter, GPT-4o Audio, dll.) dengan penagihan terpusat.
+              <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                Gateway API terpadu untuk berbagai model audio &amp; teks
+                (Gemini, GPT-4o Audio, dll.).
               </p>
               <div className="mt-3 text-[11px] font-medium">
                 {hasOpenrouterKey ? (
                   <span className="text-emerald-700">
-                    ✓ API Key tersimpan (
-                    {openrouterKeyPreview || "terkonfigurasi"})
+                    ✓ Key tersimpan ({openrouterKeyPreview || "aktif"})
                   </span>
                 ) : (
-                  <span className="text-amber-700">
-                    • API Key belum diisi
-                  </span>
+                  <span className="text-zinc-400">• Key belum diisi</span>
                 )}
               </div>
             </button>
@@ -624,323 +678,339 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => setAiProvider("nvidia")}
-              className={`flex flex-col rounded-xl border-2 p-4 text-left transition-all ${
+              className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
                 aiProvider === "nvidia"
-                  ? "border-amber-600 bg-amber-50/50 shadow-xs"
-                  : "border-stone-200 bg-white hover:border-stone-300"
+                  ? "border-amber-600 bg-amber-50/40 ring-1 ring-amber-600/20"
+                  : "border-zinc-200/80 bg-white hover:border-zinc-300"
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-sm font-bold text-stone-900">
-                  <Cpu className="h-4 w-4 text-emerald-700" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-900">
+                  <Cpu className="h-3.5 w-3.5 text-zinc-500" />
                   NVIDIA NIM
                 </span>
                 <span
-                  className={`h-4 w-4 rounded-full border-2 ${
+                  className={`h-3.5 w-3.5 shrink-0 rounded-full border-2 ${
                     aiProvider === "nvidia"
-                      ? "border-amber-600 bg-amber-600 ring-2 ring-amber-200"
-                      : "border-stone-300"
+                      ? "border-amber-600 bg-amber-600"
+                      : "border-zinc-300"
                   }`}
                 />
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-stone-600">
-                Endpoint NVIDIA NIM (<span className="font-mono">build.nvidia.com</span>)
-                untuk model Llama, Qwen, DeepSeek, dan model teks/notulensi.
+              <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                Endpoint <span className="font-mono">build.nvidia.com</span>{" "}
+                untuk model Llama, Qwen, DeepSeek, dan teks/notulensi.
               </p>
               <div className="mt-3 text-[11px] font-medium">
                 {hasNvidiaKey ? (
                   <span className="text-emerald-700">
-                    ✓ API Key tersimpan ({nvidiaKeyPreview || "terkonfigurasi"})
+                    ✓ Key tersimpan ({nvidiaKeyPreview || "aktif"})
                   </span>
                 ) : (
-                  <span className="text-amber-700">
-                    • API Key belum diisi
-                  </span>
+                  <span className="text-zinc-400">• Key belum diisi</span>
                 )}
               </div>
             </button>
           </div>
         </section>
 
-        {/* Google Gemini Config */}
-        <section
-          className={`rounded-2xl border bg-white p-6 shadow-xs transition-opacity ${
-            aiProvider === "gemini"
-              ? "border-amber-300/90"
-              : "border-stone-200 opacity-85"
-          }`}
-        >
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-bold text-stone-900">
-              Konfigurasi Google Gemini API (Direct)
-            </h2>
-            {aiProvider === "gemini" && (
-              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                Aktif
+        {/* Section 2: Model & API Key */}
+        <section className="rounded-xl border border-zinc-200/80 bg-white p-6 shadow-xs">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600">
+                <KeyRound className="h-4 w-4" />
               </span>
-            )}
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <label
-                htmlFor="gemini-key"
-                className="block text-xs font-semibold text-stone-700"
-              >
-                Gemini API Key
-              </label>
-              <div className="relative mt-1.5">
-                <input
-                  id="gemini-key"
-                  type={showGeminiKey ? "text" : "password"}
-                  autoComplete="off"
-                  value={geminiApiKey}
-                  onChange={(e) => setGeminiApiKey(e.target.value)}
-                  placeholder={
-                    hasGeminiKey
-                      ? `Tersimpan: ${geminiKeyPreview || "••••••••"} (kosongkan jika tidak ingin mengubah)`
-                      : "AIzaSy..."
-                  }
-                  className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pl-3.5 pr-11 font-mono text-sm text-stone-900 placeholder:font-sans placeholder:text-stone-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowGeminiKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                  aria-label="Tampilkan atau sembunyikan Gemini API Key"
-                >
-                  {showGeminiKey ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900">
+                  Model &amp; API Key
+                </h2>
+                <p className="text-xs text-zinc-500">
+                  {aiProvider === "gemini"
+                    ? "Konfigurasi Google Gemini API (Direct)"
+                    : aiProvider === "openrouter"
+                      ? "Konfigurasi OpenRouter"
+                      : "Konfigurasi NVIDIA NIM"}
+                </p>
               </div>
             </div>
-
-            <ModelSelectorField
-              id="gemini-model"
-              label="Model Gemini"
-              value={geminiModel}
-              onChange={setGeminiModel}
-              placeholder="gemini-2.5-flash"
-              presets={GEMINI_PRESETS}
-              models={modelsByProvider.gemini}
-              loadingModels={loadingModels.gemini}
-              modelsError={modelsError.gemini}
-              onLoadModels={() => void fetchModelsForProvider("gemini")}
-            />
-          </div>
-        </section>
-
-        {/* OpenRouter Config */}
-        <section
-          className={`rounded-2xl border bg-white p-6 shadow-xs transition-opacity ${
-            aiProvider === "openrouter"
-              ? "border-amber-300/90"
-              : "border-stone-200 opacity-85"
-          }`}
-        >
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-bold text-stone-900">
-              Konfigurasi OpenRouter
-            </h2>
-            {aiProvider === "openrouter" && (
-              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                Aktif
-              </span>
-            )}
+            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200/80">
+              Provider Aktif
+            </span>
           </div>
 
-          <div className="space-y-4">
-            <div>
-              <label
-                htmlFor="openrouter-key"
-                className="block text-xs font-semibold text-stone-700"
-              >
-                OpenRouter API Key
-              </label>
-              <div className="relative mt-1.5">
-                <input
-                  id="openrouter-key"
-                  type={showOpenrouterKey ? "text" : "password"}
-                  autoComplete="off"
-                  value={openrouterApiKey}
-                  onChange={(e) => setOpenrouterApiKey(e.target.value)}
-                  placeholder={
-                    hasOpenrouterKey
-                      ? `Tersimpan: ${openrouterKeyPreview || "••••••••"} (kosongkan jika tidak ingin mengubah)`
-                      : "sk-or-v1-..."
-                  }
-                  className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pl-3.5 pr-11 font-mono text-sm text-stone-900 placeholder:font-sans placeholder:text-stone-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowOpenrouterKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                  aria-label="Tampilkan atau sembunyikan OpenRouter API Key"
-                >
-                  {showOpenrouterKey ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <ModelSelectorField
-              id="openrouter-model"
-              label="Model OpenRouter (Audio-Capable)"
-              value={openrouterModel}
-              onChange={setOpenrouterModel}
-              placeholder="google/gemini-2.5-flash"
-              presets={OPENROUTER_PRESETS}
-              models={modelsByProvider.openrouter}
-              loadingModels={loadingModels.openrouter}
-              modelsError={modelsError.openrouter}
-              onLoadModels={() => void fetchModelsForProvider("openrouter")}
-            />
-          </div>
-        </section>
-
-        {/* NVIDIA NIM Config */}
-        <section
-          className={`rounded-2xl border bg-white p-6 shadow-xs transition-opacity ${
-            aiProvider === "nvidia"
-              ? "border-amber-300/90"
-              : "border-stone-200 opacity-85"
-          }`}
-        >
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-bold text-stone-900">
-              Konfigurasi NVIDIA NIM
-            </h2>
-            {aiProvider === "nvidia" && (
-              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                Aktif
-              </span>
-            )}
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <label
-                htmlFor="nvidia-key"
-                className="block text-xs font-semibold text-stone-700"
-              >
-                NVIDIA API Key
-              </label>
-              <div className="relative mt-1.5">
-                <input
-                  id="nvidia-key"
-                  type={showNvidiaKey ? "text" : "password"}
-                  autoComplete="off"
-                  value={nvidiaApiKey}
-                  onChange={(e) => setNvidiaApiKey(e.target.value)}
-                  placeholder={
-                    hasNvidiaKey
-                      ? `Tersimpan: ${nvidiaKeyPreview || "••••••••"} (kosongkan jika tidak ingin mengubah)`
-                      : "nvapi-..."
-                  }
-                  className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pl-3.5 pr-11 font-mono text-sm text-stone-900 placeholder:font-sans placeholder:text-stone-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNvidiaKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
-                  aria-label="Tampilkan atau sembunyikan NVIDIA API Key"
-                >
-                  {showNvidiaKey ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <ModelSelectorField
-              id="nvidia-model"
-              label="Model NVIDIA NIM"
-              value={nvidiaModel}
-              onChange={setNvidiaModel}
-              placeholder="meta/llama-3.3-70b-instruct"
-              presets={NVIDIA_PRESETS}
-              models={modelsByProvider.nvidia}
-              loadingModels={loadingModels.nvidia}
-              modelsError={modelsError.nvidia}
-              onLoadModels={() => void fetchModelsForProvider("nvidia")}
-            />
-          </div>
-        </section>
-
-        {/* VAD Tuning */}
-        <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs">
-          <div className="mb-4 flex items-center gap-2">
-            <Sliders className="h-5 w-5 text-amber-700" />
-            <h2 className="text-base font-bold text-stone-900">
-              Deteksi Suara Otomatis (VAD)
-            </h2>
-          </div>
-
-          <div className="grid gap-6 sm:grid-cols-2">
-            <div>
-              <div className="flex items-center justify-between">
+          {aiProvider === "gemini" && (
+            <div className="space-y-5">
+              <div>
                 <label
-                  htmlFor="vad-silence"
-                  className="text-xs font-semibold text-stone-700"
+                  htmlFor="gemini-key"
+                  className="block text-xs font-medium text-zinc-700"
                 >
-                  Jeda Hening (ms)
+                  Gemini API Key
                 </label>
-                <span className="rounded-md bg-stone-100 px-2 py-0.5 font-mono text-xs font-semibold text-stone-800">
-                  {vadSilenceMs} ms
+                <div className="relative mt-1.5">
+                  <input
+                    id="gemini-key"
+                    type={showGeminiKey ? "text" : "password"}
+                    autoComplete="off"
+                    value={geminiApiKey}
+                    onChange={(e) => setGeminiApiKey(e.target.value)}
+                    placeholder={
+                      hasGeminiKey
+                        ? `Tersimpan: ${geminiKeyPreview || "••••••••"} (kosongkan jika tidak ingin mengubah)`
+                        : "AIzaSy..."
+                    }
+                    className="w-full rounded-lg border border-zinc-200 bg-white py-2 pl-3.5 pr-10 font-mono text-sm text-zinc-900 placeholder:font-sans placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGeminiKey((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                    aria-label="Tampilkan atau sembunyikan Gemini API Key"
+                  >
+                    {showGeminiKey ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <ModelSelectorField
+                id="gemini-model"
+                label="Model Gemini"
+                value={geminiModel}
+                onChange={setGeminiModel}
+                placeholder="gemini-2.5-flash"
+                presets={GEMINI_PRESETS}
+                models={modelsByProvider.gemini}
+                loadingModels={loadingModels.gemini}
+                modelsError={modelsError.gemini}
+                onLoadModels={() => void fetchModelsForProvider("gemini")}
+              />
+            </div>
+          )}
+
+          {aiProvider === "openrouter" && (
+            <div className="space-y-5">
+              <div>
+                <label
+                  htmlFor="openrouter-key"
+                  className="block text-xs font-medium text-zinc-700"
+                >
+                  OpenRouter API Key
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="openrouter-key"
+                    type={showOpenrouterKey ? "text" : "password"}
+                    autoComplete="off"
+                    value={openrouterApiKey}
+                    onChange={(e) => setOpenrouterApiKey(e.target.value)}
+                    placeholder={
+                      hasOpenrouterKey
+                        ? `Tersimpan: ${openrouterKeyPreview || "••••••••"} (kosongkan jika tidak ingin mengubah)`
+                        : "sk-or-v1-..."
+                    }
+                    className="w-full rounded-lg border border-zinc-200 bg-white py-2 pl-3.5 pr-10 font-mono text-sm text-zinc-900 placeholder:font-sans placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowOpenrouterKey((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                    aria-label="Tampilkan atau sembunyikan OpenRouter API Key"
+                  >
+                    {showOpenrouterKey ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <ModelSelectorField
+                id="openrouter-model"
+                label="Model OpenRouter"
+                value={openrouterModel}
+                onChange={setOpenrouterModel}
+                placeholder="google/gemini-2.5-flash"
+                presets={OPENROUTER_PRESETS}
+                models={modelsByProvider.openrouter}
+                loadingModels={loadingModels.openrouter}
+                modelsError={modelsError.openrouter}
+                onLoadModels={() => void fetchModelsForProvider("openrouter")}
+              />
+            </div>
+          )}
+
+          {aiProvider === "nvidia" && (
+            <div className="space-y-5">
+              <div>
+                <label
+                  htmlFor="nvidia-key"
+                  className="block text-xs font-medium text-zinc-700"
+                >
+                  NVIDIA API Key
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="nvidia-key"
+                    type={showNvidiaKey ? "text" : "password"}
+                    autoComplete="off"
+                    value={nvidiaApiKey}
+                    onChange={(e) => setNvidiaApiKey(e.target.value)}
+                    placeholder={
+                      hasNvidiaKey
+                        ? `Tersimpan: ${nvidiaKeyPreview || "••••••••"} (kosongkan jika tidak ingin mengubah)`
+                        : "nvapi-..."
+                    }
+                    className="w-full rounded-lg border border-zinc-200 bg-white py-2 pl-3.5 pr-10 font-mono text-sm text-zinc-900 placeholder:font-sans placeholder:text-zinc-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/15"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNvidiaKey((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                    aria-label="Tampilkan atau sembunyikan NVIDIA API Key"
+                  >
+                    {showNvidiaKey ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <ModelSelectorField
+                id="nvidia-model"
+                label="Model NVIDIA NIM"
+                value={nvidiaModel}
+                onChange={setNvidiaModel}
+                placeholder="meta/llama-3.3-70b-instruct"
+                presets={NVIDIA_PRESETS}
+                models={modelsByProvider.nvidia}
+                loadingModels={loadingModels.nvidia}
+                modelsError={modelsError.nvidia}
+                onLoadModels={() => void fetchModelsForProvider("nvidia")}
+              />
+            </div>
+          )}
+        </section>
+
+        {/* Section 3: Pengaturan Audio & VAD */}
+        <section className="rounded-xl border border-zinc-200/80 bg-white p-6 shadow-xs">
+          <div className="mb-5 flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-100 text-zinc-600">
+              <Sliders className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Pengaturan Audio &amp; VAD
+              </h2>
+              <p className="text-xs text-zinc-500">
+                Sesuaikan ambang suara mikrofon dan durasi pemotongan segmen
+                otomatis.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-6">
+            {/* VAD Threshold Slider */}
+            <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/50 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="vad-rms-threshold"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-800"
+                >
+                  <Mic className="h-3.5 w-3.5 text-zinc-400" />
+                  Sensitivitas Mikrofon / Ambang Suara (VAD Threshold)
+                </label>
+                <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs font-medium text-zinc-800 ring-1 ring-zinc-200/80 tabular-nums">
+                  {vadRmsThreshold.toFixed(3)}
                 </span>
               </div>
               <input
-                id="vad-silence"
+                id="vad-rms-threshold"
                 type="range"
-                min={300}
-                max={2500}
-                step={100}
-                value={vadSilenceMs}
-                onChange={(e) => setVadSilenceMs(Number(e.target.value))}
-                className="mt-3 w-full accent-amber-700"
+                min={0.004}
+                max={0.08}
+                step={0.002}
+                value={vadRmsThreshold}
+                onChange={(e) => setVadRmsThreshold(Number(e.target.value))}
+                className="mt-3 w-full accent-amber-600"
               />
-              <p className="mt-1.5 text-xs text-stone-500">
-                Default: <strong>900 ms</strong>. Semakin kecil, teks muncul
-                lebih cepat setelah pembicara berhenti; naikkan ke 1100–1300 ms
-                untuk ceramah pelan di mimbar.
+              <div className="mt-1 flex items-center justify-between text-[11px] font-medium text-zinc-500">
+                <span>Sangat Peka (0.004)</span>
+                <span>Default (0.015)</span>
+                <span>Ruangan Ramai (0.080)</span>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                Turunkan nilai jika suara pembicara lembut di ruangan tenang;
+                naikkan bila aula bergema atau banyak kebisingan latar.
               </p>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="vad-max-chunk"
-                  className="text-xs font-semibold text-stone-700"
-                >
-                  Maks Durasi Segmen (ms)
-                </label>
-                <span className="rounded-md bg-stone-100 px-2 py-0.5 font-mono text-xs font-semibold text-stone-800">
-                  {vadMaxChunkMs} ms
-                </span>
+            <div className="grid gap-6 sm:grid-cols-2">
+              <div>
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="vad-silence"
+                    className="text-xs font-medium text-zinc-700"
+                  >
+                    Jeda Hening (ms)
+                  </label>
+                  <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-xs font-medium text-zinc-800 tabular-nums">
+                    {vadSilenceMs} ms
+                  </span>
+                </div>
+                <input
+                  id="vad-silence"
+                  type="range"
+                  min={300}
+                  max={2500}
+                  step={100}
+                  value={vadSilenceMs}
+                  onChange={(e) => setVadSilenceMs(Number(e.target.value))}
+                  className="mt-3 w-full accent-amber-600"
+                />
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
+                  Default: <strong className="text-zinc-700">900 ms</strong>.
+                  Semakin kecil, teks muncul lebih cepat setelah pembicara
+                  berhenti; naikkan ke 1100–1300 ms untuk ceramah pelan di
+                  mimbar.
+                </p>
               </div>
-              <input
-                id="vad-max-chunk"
-                type="range"
-                min={3000}
-                max={15000}
-                step={500}
-                value={vadMaxChunkMs}
-                onChange={(e) => setVadMaxChunkMs(Number(e.target.value))}
-                className="mt-3 w-full accent-amber-700"
-              />
-              <p className="mt-1.5 text-xs text-stone-500">
-                Default: <strong>7000 ms</strong> (7 detik). Jika pembicara
-                berbicara terus-menerus tanpa jeda, audio otomatis dipotong dan
-                dikirim setiap durasi ini.
-              </p>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="vad-max-chunk"
+                    className="text-xs font-medium text-zinc-700"
+                  >
+                    Maks Durasi Segmen (ms)
+                  </label>
+                  <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-xs font-medium text-zinc-800 tabular-nums">
+                    {vadMaxChunkMs} ms
+                  </span>
+                </div>
+                <input
+                  id="vad-max-chunk"
+                  type="range"
+                  min={3000}
+                  max={15000}
+                  step={500}
+                  value={vadMaxChunkMs}
+                  onChange={(e) => setVadMaxChunkMs(Number(e.target.value))}
+                  className="mt-3 w-full accent-amber-600"
+                />
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-500">
+                  Default: <strong className="text-zinc-700">7000 ms</strong> (7
+                  detik). Jika pembicara berbicara terus-menerus tanpa jeda,
+                  audio otomatis dipotong dan dikirim setiap durasi ini.
+                </p>
+              </div>
             </div>
           </div>
         </section>
@@ -950,7 +1020,7 @@ export default function SettingsPage() {
           <div
             className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm ${
               saveNotice.type === "success"
-                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                ? "border-emerald-200 bg-emerald-50/70 text-emerald-800"
                 : "border-red-200 bg-red-50 text-red-700"
             }`}
           >
@@ -967,15 +1037,15 @@ export default function SettingsPage() {
           <div
             className={`rounded-xl border p-4 text-sm ${
               testResult.ok
-                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                ? "border-emerald-200 bg-emerald-50/70 text-emerald-900"
                 : "border-red-200 bg-red-50 text-red-900"
             }`}
           >
             <div className="flex items-start gap-2.5">
               {testResult.ok ? (
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
               ) : (
-                <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
               )}
               <div>
                 <p className="font-semibold">
@@ -1005,12 +1075,12 @@ export default function SettingsPage() {
             type="button"
             onClick={() => void handleTestConnection()}
             disabled={testing || saving}
-            className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-800 shadow-xs transition-colors hover:bg-stone-50 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-200/80 bg-white px-4 py-2 text-sm font-medium text-zinc-700 shadow-xs transition-colors hover:bg-zinc-50 hover:text-zinc-900 disabled:opacity-60"
           >
             {testing ? (
-              <Loader2 className="h-4 w-4 animate-spin text-amber-700" />
+              <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
             ) : (
-              <PlugZap className="h-4 w-4 text-amber-700" />
+              <PlugZap className="h-4 w-4 text-zinc-400" />
             )}
             Test Koneksi AI
           </button>
@@ -1018,7 +1088,7 @@ export default function SettingsPage() {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-700 px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-amber-800 disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-5 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-amber-700 disabled:opacity-60"
           >
             {saving ? (
               <Loader2 className="h-4 w-4 animate-spin" />
