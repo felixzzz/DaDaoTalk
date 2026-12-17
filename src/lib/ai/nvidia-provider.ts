@@ -3,6 +3,7 @@ import {
   normalizeTranscribeResult,
 } from "./gemini-provider";
 import {
+  OpenAICompatHttpError,
   detectAudioFormat,
   requestOpenAICompatChatCompletion,
 } from "./openai-compat";
@@ -35,7 +36,8 @@ export class NvidiaProvider implements AIProvider {
 
   private async requestChatCompletion(
     messages: Array<{ role: string; content: unknown }>,
-    temperature: number
+    temperature: number,
+    jsonMode = false
   ): Promise<string> {
     if (!this.apiKey) {
       throw new Error(
@@ -50,6 +52,7 @@ export class NvidiaProvider implements AIProvider {
       model: this.model,
       messages,
       temperature,
+      jsonMode,
     });
   }
 
@@ -65,9 +68,10 @@ export class NvidiaProvider implements AIProvider {
       recentSegments: input.recentSegments,
     });
 
+    const hasAudio = Boolean(input.audioBase64 && !input.manualText?.trim());
     let content: unknown = prompt;
 
-    if (input.audioBase64 && !input.manualText?.trim()) {
+    if (hasAudio && input.audioBase64) {
       const format = detectAudioFormat(input.mimeType);
       content = [
         {
@@ -84,10 +88,25 @@ export class NvidiaProvider implements AIProvider {
       ];
     }
 
-    const raw = await this.requestChatCompletion(
-      [{ role: "user", content }],
-      0.2
-    );
+    let raw: string;
+    try {
+      raw = await this.requestChatCompletion(
+        [{ role: "user", content }],
+        0.2,
+        true
+      );
+    } catch (err) {
+      if (
+        hasAudio &&
+        err instanceof OpenAICompatHttpError &&
+        (err.status === 400 || err.status === 422)
+      ) {
+        throw new Error(
+          `Model NVIDIA "${this.model}" kemungkinan tidak mendukung input audio secara langsung (HTTP ${err.status}). Pilih model NVIDIA yang mendukung audio/speech di Pengaturan, gunakan Google Gemini/OpenRouter, atau gunakan input teks manual. Detail: ${err.message}`
+        );
+      }
+      throw err;
+    }
     const parsed = parseJsonFromLLM<Partial<TranscribeTranslateResult>>(raw);
     return normalizeTranscribeResult(parsed);
   }
@@ -98,7 +117,8 @@ export class NvidiaProvider implements AIProvider {
     const prompt = buildMinutesPrompt(input);
     const raw = await this.requestChatCompletion(
       [{ role: "user", content: prompt }],
-      0.3
+      0.3,
+      true
     );
     const parsed = parseJsonFromLLM<Partial<BilingualMinutesResult>>(raw);
     return normalizeMinutesResult(parsed);

@@ -104,6 +104,68 @@ export function normalizeMinutesResult(
   };
 }
 
+const GEMINI_TIMEOUT_MS = 30_000;
+const GEMINI_MAX_RETRIES = 2;
+const GEMINI_BASE_DELAY_MS = 600;
+const GEMINI_TRANSIENT_STATUSES = new Set([429, 500, 503]);
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientGeminiError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const record = err as { status?: unknown; code?: unknown; message?: unknown };
+  if (
+    typeof record.status === "number" &&
+    GEMINI_TRANSIENT_STATUSES.has(record.status)
+  ) {
+    return true;
+  }
+  if (
+    typeof record.code === "number" &&
+    GEMINI_TRANSIENT_STATUSES.has(record.code)
+  ) {
+    return true;
+  }
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof record.message === "string"
+        ? record.message
+        : "";
+  return /\b(429|500|503)\b|RESOURCE_EXHAUSTED|UNAVAILABLE|INTERNAL|ECONNRESET|ETIMEDOUT|fetch failed|network/i.test(
+    message
+  );
+}
+
+async function withTimeout<T>(
+  task: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(
+        new Error(
+          `Permintaan Google Gemini timeout setelah ${Math.round(timeoutMs / 1000)} detik.`
+        )
+      );
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([task(controller.signal), timeoutPromise]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export class GeminiProvider implements AIProvider {
   readonly name = "gemini" as const;
   readonly model: string;
@@ -121,6 +183,33 @@ export class GeminiProvider implements AIProvider {
       );
     }
     return new GoogleGenAI({ apiKey: this.apiKey });
+  }
+
+  private async runWithRetry<T>(
+    task: (signal: AbortSignal) => Promise<T>,
+    options?: {
+      timeoutMs?: number;
+      maxRetries?: number;
+      baseDelayMs?: number;
+    }
+  ): Promise<T> {
+    const timeoutMs = options?.timeoutMs ?? GEMINI_TIMEOUT_MS;
+    const maxRetries = Math.max(0, options?.maxRetries ?? GEMINI_MAX_RETRIES);
+    const baseDelayMs = Math.max(0, options?.baseDelayMs ?? GEMINI_BASE_DELAY_MS);
+
+    let attempt = 0;
+    while (true) {
+      try {
+        return await withTimeout(task, timeoutMs);
+      } catch (err) {
+        if (attempt < maxRetries && isTransientGeminiError(err)) {
+          attempt += 1;
+          await sleep(baseDelayMs * Math.pow(2, attempt - 1));
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   async transcribeAndTranslate(
@@ -151,14 +240,17 @@ export class GeminiProvider implements AIProvider {
     }
     parts.push({ text: prompt });
 
-    const response = await ai.models.generateContent({
-      model: this.model,
-      contents: [{ role: "user", parts }],
-      config: {
-        responseMimeType: "application/json",
-        temperature: 0.2,
-      },
-    });
+    const response = await this.runWithRetry((signal) =>
+      ai.models.generateContent({
+        model: this.model,
+        contents: [{ role: "user", parts }],
+        config: {
+          abortSignal: signal,
+          responseMimeType: "application/json",
+          temperature: 0.2,
+        },
+      })
+    );
 
     const text = response.text ?? "";
     const parsed = parseJsonFromLLM<Partial<TranscribeTranslateResult>>(text);
@@ -171,14 +263,17 @@ export class GeminiProvider implements AIProvider {
     const ai = this.createClient();
     const prompt = buildMinutesPrompt(input);
 
-    const response = await ai.models.generateContent({
-      model: this.model,
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        temperature: 0.3,
-      },
-    });
+    const response = await this.runWithRetry((signal) =>
+      ai.models.generateContent({
+        model: this.model,
+        contents: prompt,
+        config: {
+          abortSignal: signal,
+          responseMimeType: "application/json",
+          temperature: 0.3,
+        },
+      })
+    );
 
     const text = response.text ?? "";
     const parsed = parseJsonFromLLM<Partial<BilingualMinutesResult>>(text);
@@ -197,14 +292,17 @@ export class GeminiProvider implements AIProvider {
 
     try {
       const ai = this.createClient();
-      const response = await ai.models.generateContent({
-        model: this.model,
-        contents: 'Balas dengan JSON valid: {"ok": true}',
-        config: {
-          responseMimeType: "application/json",
-          temperature: 0,
-        },
-      });
+      const response = await this.runWithRetry((signal) =>
+        ai.models.generateContent({
+          model: this.model,
+          contents: 'Balas dengan JSON valid: {"ok": true}',
+          config: {
+            abortSignal: signal,
+            responseMimeType: "application/json",
+            temperature: 0,
+          },
+        })
+      );
 
       const text = (response.text ?? "").trim();
       if (!text) {

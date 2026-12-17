@@ -366,7 +366,7 @@ describe("Provider settings & model list normalization", () => {
       ],
     });
     expect(geminiModels).toEqual([
-      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
+      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", supportsAudio: true },
     ]);
 
     const openrouterModels = normalizeOpenRouterModelsResponse({

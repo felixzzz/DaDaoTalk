@@ -21,14 +21,58 @@ export interface AudioCaptureOptions {
   onStateChange?: (state: "idle" | "starting" | "recording" | "stopped") => void;
 }
 
+export interface VadConfig {
+  vadSilenceMs?: number;
+  vadMaxChunkMs?: number;
+  rmsThreshold?: number;
+  minSpeechMs?: number;
+  preRollMs?: number;
+}
+
 const DEFAULT_VAD_SILENCE_MS = 900;
 const DEFAULT_VAD_MAX_CHUNK_MS = 7000;
 const DEFAULT_RMS_THRESHOLD = 0.015;
 const DEFAULT_MIN_SPEECH_MS = 350;
 const PRE_ROLL_MS = 300;
 const PROCESSOR_BUFFER_SIZE = 4096;
+const WORKLET_PROCESSOR_NAME = "dadaotalk-pcm-capture";
+const WORKLET_FRAME_SIZE = 2048;
 
-function computeRms(samples: Float32Array): number {
+const WORKLET_PROCESSOR_CODE = `
+class DaDaoTalkPcmCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._buffer = new Float32Array(${WORKLET_FRAME_SIZE});
+    this._offset = 0;
+  }
+
+  process(inputs) {
+    const input = inputs[0];
+    if (!input || !input[0] || input[0].length === 0) {
+      return true;
+    }
+    const channel = input[0];
+    let readOffset = 0;
+    while (readOffset < channel.length) {
+      const space = this._buffer.length - this._offset;
+      const toCopy = Math.min(space, channel.length - readOffset);
+      this._buffer.set(channel.subarray(readOffset, readOffset + toCopy), this._offset);
+      this._offset += toCopy;
+      readOffset += toCopy;
+      if (this._offset >= this._buffer.length) {
+        const chunk = this._buffer;
+        this.port.postMessage(chunk, [chunk.buffer]);
+        this._buffer = new Float32Array(${WORKLET_FRAME_SIZE});
+        this._offset = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("${WORKLET_PROCESSOR_NAME}", DaDaoTalkPcmCaptureProcessor);
+`;
+
+export function computeRms(samples: Float32Array): number {
   if (samples.length === 0) return 0;
   let sumSq = 0;
   for (let i = 0; i < samples.length; i++) {
@@ -38,7 +82,10 @@ function computeRms(samples: Float32Array): number {
   return Math.sqrt(sumSq / samples.length);
 }
 
-function readAnalyserLevel(analyser: AnalyserNode | null, buf: Float32Array<ArrayBuffer>): number {
+function readAnalyserLevel(
+  analyser: AnalyserNode | null,
+  buf: Float32Array<ArrayBuffer>
+): number {
   if (!analyser) return 0;
   analyser.getFloatTimeDomainData(buf);
   const rms = computeRms(buf);
@@ -60,25 +107,13 @@ function concatFloat32Arrays(chunks: Float32Array[]): Float32Array {
   return merged;
 }
 
-export class AudioCaptureEngine {
-  private options: AudioCaptureOptions;
+export class VadStateMachine {
   private vadSilenceMs: number;
   private vadMaxChunkMs: number;
   private rmsThreshold: number;
   private minSpeechMs: number;
+  private preRollMs: number;
 
-  private audioCtx: AudioContext | null = null;
-  private micStream: MediaStream | null = null;
-  private tabStream: MediaStream | null = null;
-  private micAnalyser: AnalyserNode | null = null;
-  private tabAnalyser: AnalyserNode | null = null;
-  private mixedAnalyser: AnalyserNode | null = null;
-  private processorNode: ScriptProcessorNode | null = null;
-  private muteGainNode: GainNode | null = null;
-  private levelTimer: ReturnType<typeof setInterval> | null = null;
-  private running = false;
-
-  // VAD buffers
   private preRollChunks: Float32Array[] = [];
   private preRollSamples = 0;
   private activeChunks: Float32Array[] = [];
@@ -87,22 +122,23 @@ export class AudioCaptureEngine {
   private isSpeaking = false;
   private silenceAccumMs = 0;
 
-  constructor(options: AudioCaptureOptions) {
-    this.options = options;
-    this.vadSilenceMs = options.vadSilenceMs ?? DEFAULT_VAD_SILENCE_MS;
-    this.vadMaxChunkMs = options.vadMaxChunkMs ?? DEFAULT_VAD_MAX_CHUNK_MS;
-    this.rmsThreshold = options.rmsThreshold ?? DEFAULT_RMS_THRESHOLD;
-    this.minSpeechMs = options.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS;
+  constructor(config?: VadConfig) {
+    this.vadSilenceMs = config?.vadSilenceMs ?? DEFAULT_VAD_SILENCE_MS;
+    this.vadMaxChunkMs = config?.vadMaxChunkMs ?? DEFAULT_VAD_MAX_CHUNK_MS;
+    this.rmsThreshold = config?.rmsThreshold ?? DEFAULT_RMS_THRESHOLD;
+    this.minSpeechMs = config?.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS;
+    this.preRollMs = config?.preRollMs ?? PRE_ROLL_MS;
   }
 
-  public isRunning(): boolean {
-    return this.running;
+  public getRmsThreshold(): number {
+    return this.rmsThreshold;
   }
 
-  public updateVadConfig(config: {
+  public updateConfig(config: {
     vadSilenceMs?: number;
     vadMaxChunkMs?: number;
     rmsThreshold?: number;
+    minSpeechMs?: number;
   }): void {
     if (config.vadSilenceMs !== undefined) {
       this.vadSilenceMs = Math.max(300, config.vadSilenceMs);
@@ -113,6 +149,137 @@ export class AudioCaptureEngine {
     if (config.rmsThreshold !== undefined) {
       this.rmsThreshold = Math.max(0.002, config.rmsThreshold);
     }
+    if (config.minSpeechMs !== undefined) {
+      this.minSpeechMs = Math.max(0, config.minSpeechMs);
+    }
+  }
+
+  public processFrame(frame: Float32Array, sampleRate: number): Float32Array | null {
+    const copy = new Float32Array(frame.length);
+    copy.set(frame);
+
+    const rms = computeRms(copy);
+    const frameDurationMs = (copy.length / sampleRate) * 1000;
+    const isVoiceFrame = rms >= this.rmsThreshold;
+
+    if (!this.isSpeaking) {
+      if (isVoiceFrame) {
+        this.isSpeaking = true;
+        this.silenceAccumMs = 0;
+        // Prepend pre-roll so initial syllables are preserved
+        this.activeChunks = [...this.preRollChunks, copy];
+        this.activeSamples = this.preRollSamples + copy.length;
+        this.speechSamples = copy.length;
+        this.preRollChunks = [];
+        this.preRollSamples = 0;
+      } else {
+        // Maintain rolling pre-roll buffer
+        this.preRollChunks.push(copy);
+        this.preRollSamples += copy.length;
+        const maxPreRollSamples = Math.round((this.preRollMs / 1000) * sampleRate);
+        while (
+          this.preRollChunks.length > 1 &&
+          this.preRollSamples > maxPreRollSamples
+        ) {
+          const removed = this.preRollChunks.shift();
+          if (removed) {
+            this.preRollSamples -= removed.length;
+          }
+        }
+      }
+      return null;
+    }
+
+    // Currently in an active speech segment
+    this.activeChunks.push(copy);
+    this.activeSamples += copy.length;
+
+    if (isVoiceFrame) {
+      this.speechSamples += copy.length;
+      this.silenceAccumMs = 0;
+    } else {
+      this.silenceAccumMs += frameDurationMs;
+    }
+
+    const totalDurationMs = (this.activeSamples / sampleRate) * 1000;
+    const speechDurationMs = (this.speechSamples / sampleRate) * 1000;
+
+    const hitSilenceCutoff = this.silenceAccumMs >= this.vadSilenceMs;
+    const hitMaxChunkCutoff = totalDurationMs >= this.vadMaxChunkMs;
+
+    if (hitSilenceCutoff || hitMaxChunkCutoff) {
+      let emitted: Float32Array | null = null;
+      if (speechDurationMs >= this.minSpeechMs) {
+        emitted = concatFloat32Arrays(this.activeChunks);
+      }
+      this.reset();
+      return emitted;
+    }
+
+    return null;
+  }
+
+  public flush(sampleRate: number): Float32Array | null {
+    const speechDurationMs = (this.speechSamples / sampleRate) * 1000;
+    let emitted: Float32Array | null = null;
+    if (this.activeChunks.length > 0 && speechDurationMs >= this.minSpeechMs) {
+      emitted = concatFloat32Arrays(this.activeChunks);
+    }
+    this.reset();
+    return emitted;
+  }
+
+  public reset(): void {
+    this.preRollChunks = [];
+    this.preRollSamples = 0;
+    this.activeChunks = [];
+    this.activeSamples = 0;
+    this.speechSamples = 0;
+    this.isSpeaking = false;
+    this.silenceAccumMs = 0;
+  }
+}
+
+export class AudioCaptureEngine {
+  private options: AudioCaptureOptions;
+  private vad: VadStateMachine;
+
+  private audioCtx: AudioContext | null = null;
+  private micStream: MediaStream | null = null;
+  private tabStream: MediaStream | null = null;
+  private micAnalyser: AnalyserNode | null = null;
+  private tabAnalyser: AnalyserNode | null = null;
+  private mixedAnalyser: AnalyserNode | null = null;
+  private workletNode: AudioWorkletNode | null = null;
+  private processorNode: ScriptProcessorNode | null = null;
+  private muteGainNode: GainNode | null = null;
+  private levelTimer: ReturnType<typeof setInterval> | null = null;
+  private running = false;
+
+  constructor(options: AudioCaptureOptions) {
+    this.options = options;
+    this.vad = new VadStateMachine({
+      vadSilenceMs: options.vadSilenceMs,
+      vadMaxChunkMs: options.vadMaxChunkMs,
+      rmsThreshold: options.rmsThreshold,
+      minSpeechMs: options.minSpeechMs,
+    });
+  }
+
+  public isRunning(): boolean {
+    return this.running;
+  }
+
+  public getRmsThreshold(): number {
+    return this.vad.getRmsThreshold();
+  }
+
+  public updateVadConfig(config: {
+    vadSilenceMs?: number;
+    vadMaxChunkMs?: number;
+    rmsThreshold?: number;
+  }): void {
+    this.vad.updateConfig(config);
   }
 
   public async start(): Promise<void> {
@@ -178,25 +345,15 @@ export class AudioCaptureEngine {
       this.mixedAnalyser.fftSize = 512;
       mixerGain.connect(this.mixedAnalyser);
 
-      // ScriptProcessorNode for reliable PCM frame capture & VAD
-      this.processorNode = this.audioCtx.createScriptProcessor(
-        PROCESSOR_BUFFER_SIZE,
-        1,
-        1
-      );
       this.muteGainNode = this.audioCtx.createGain();
       this.muteGainNode.gain.value = 0;
+      this.vad.reset();
 
-      this.resetVadState();
-      this.processorNode.onaudioprocess = (event: AudioProcessingEvent) => {
-        if (!this.running || !this.audioCtx) return;
-        const input = event.inputBuffer.getChannelData(0);
-        this.processAudioFrame(input, this.audioCtx.sampleRate);
-      };
-
-      mixerGain.connect(this.processorNode);
-      this.processorNode.connect(this.muteGainNode);
-      this.muteGainNode.connect(this.audioCtx.destination);
+      // Prefer modern AudioWorkletNode with automatic fallback to ScriptProcessorNode
+      const attachedWorklet = await this.attachAudioWorklet(mixerGain);
+      if (!attachedWorklet) {
+        this.attachScriptProcessor(mixerGain);
+      }
 
       // 3. Start VU meter polling
       const levelBuf = new Float32Array(new ArrayBuffer(512 * 4));
@@ -223,16 +380,87 @@ export class AudioCaptureEngine {
     }
   }
 
+  private async attachAudioWorklet(mixerGain: GainNode): Promise<boolean> {
+    if (
+      !this.audioCtx ||
+      !this.muteGainNode ||
+      typeof AudioWorkletNode === "undefined" ||
+      !this.audioCtx.audioWorklet ||
+      typeof URL === "undefined" ||
+      typeof URL.createObjectURL !== "function"
+    ) {
+      return false;
+    }
+
+    let blobUrl: string | null = null;
+    try {
+      const blob = new Blob([WORKLET_PROCESSOR_CODE], {
+        type: "application/javascript",
+      });
+      blobUrl = URL.createObjectURL(blob);
+      await this.audioCtx.audioWorklet.addModule(blobUrl);
+
+      const node = new AudioWorkletNode(this.audioCtx, WORKLET_PROCESSOR_NAME, {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 1,
+      });
+
+      node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        if (!this.running || !this.audioCtx) return;
+        if (event.data instanceof Float32Array) {
+          this.handleAudioFrame(event.data, this.audioCtx.sampleRate);
+        }
+      };
+
+      mixerGain.connect(node);
+      node.connect(this.muteGainNode);
+      this.muteGainNode.connect(this.audioCtx.destination);
+      this.workletNode = node;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+      }
+    }
+  }
+
+  private attachScriptProcessor(mixerGain: GainNode): void {
+    if (!this.audioCtx || !this.muteGainNode) return;
+    this.processorNode = this.audioCtx.createScriptProcessor(
+      PROCESSOR_BUFFER_SIZE,
+      1,
+      1
+    );
+    this.processorNode.onaudioprocess = (event: AudioProcessingEvent) => {
+      if (!this.running || !this.audioCtx) return;
+      const input = event.inputBuffer.getChannelData(0);
+      this.handleAudioFrame(input, this.audioCtx.sampleRate);
+    };
+
+    mixerGain.connect(this.processorNode);
+    this.processorNode.connect(this.muteGainNode);
+    this.muteGainNode.connect(this.audioCtx.destination);
+  }
+
+  private handleAudioFrame(frame: Float32Array, sampleRate: number): void {
+    const emitted = this.vad.processFrame(frame, sampleRate);
+    if (emitted) {
+      const blob = encodeWav16kMono(emitted, sampleRate);
+      this.options.onChunk(blob);
+    }
+  }
+
   public flush(): void {
     if (!this.audioCtx) return;
     const sampleRate = this.audioCtx.sampleRate;
-    const speechDurationMs = (this.speechSamples / sampleRate) * 1000;
-    if (this.activeChunks.length > 0 && speechDurationMs >= this.minSpeechMs) {
-      const merged = concatFloat32Arrays(this.activeChunks);
-      const blob = encodeWav16kMono(merged, sampleRate);
+    const emitted = this.vad.flush(sampleRate);
+    if (emitted) {
+      const blob = encodeWav16kMono(emitted, sampleRate);
       this.options.onChunk(blob);
     }
-    this.resetVadState();
   }
 
   public async stop(): Promise<void> {
@@ -328,83 +556,20 @@ export class AudioCaptureEngine {
     return audioOnlyStream;
   }
 
-  private processAudioFrame(frame: Float32Array, sampleRate: number): void {
-    const copy = new Float32Array(frame.length);
-    copy.set(frame);
-
-    const rms = computeRms(copy);
-    const frameDurationMs = (copy.length / sampleRate) * 1000;
-    const isVoiceFrame = rms >= this.rmsThreshold;
-
-    if (!this.isSpeaking) {
-      if (isVoiceFrame) {
-        this.isSpeaking = true;
-        this.silenceAccumMs = 0;
-        // Prepend pre-roll so initial syllables are preserved
-        this.activeChunks = [...this.preRollChunks, copy];
-        this.activeSamples = this.preRollSamples + copy.length;
-        this.speechSamples = copy.length;
-        this.preRollChunks = [];
-        this.preRollSamples = 0;
-      } else {
-        // Maintain rolling pre-roll buffer
-        this.preRollChunks.push(copy);
-        this.preRollSamples += copy.length;
-        const maxPreRollSamples = Math.round((PRE_ROLL_MS / 1000) * sampleRate);
-        while (
-          this.preRollChunks.length > 1 &&
-          this.preRollSamples > maxPreRollSamples
-        ) {
-          const removed = this.preRollChunks.shift();
-          if (removed) {
-            this.preRollSamples -= removed.length;
-          }
-        }
-      }
-      return;
-    }
-
-    // Currently in an active speech segment
-    this.activeChunks.push(copy);
-    this.activeSamples += copy.length;
-
-    if (isVoiceFrame) {
-      this.speechSamples += copy.length;
-      this.silenceAccumMs = 0;
-    } else {
-      this.silenceAccumMs += frameDurationMs;
-    }
-
-    const totalDurationMs = (this.activeSamples / sampleRate) * 1000;
-    const speechDurationMs = (this.speechSamples / sampleRate) * 1000;
-
-    const hitSilenceCutoff = this.silenceAccumMs >= this.vadSilenceMs;
-    const hitMaxChunkCutoff = totalDurationMs >= this.vadMaxChunkMs;
-
-    if (hitSilenceCutoff || hitMaxChunkCutoff) {
-      if (speechDurationMs >= this.minSpeechMs) {
-        const merged = concatFloat32Arrays(this.activeChunks);
-        const blob = encodeWav16kMono(merged, sampleRate);
-        this.options.onChunk(blob);
-      }
-      this.resetVadState();
-    }
-  }
-
-  private resetVadState(): void {
-    this.preRollChunks = [];
-    this.preRollSamples = 0;
-    this.activeChunks = [];
-    this.activeSamples = 0;
-    this.speechSamples = 0;
-    this.isSpeaking = false;
-    this.silenceAccumMs = 0;
-  }
-
   private async cleanup(): Promise<void> {
     if (this.levelTimer) {
       clearInterval(this.levelTimer);
       this.levelTimer = null;
+    }
+
+    if (this.workletNode) {
+      this.workletNode.port.onmessage = null;
+      try {
+        this.workletNode.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+      this.workletNode = null;
     }
 
     if (this.processorNode) {
@@ -457,6 +622,6 @@ export class AudioCaptureEngine {
       this.audioCtx = null;
     }
 
-    this.resetVadState();
+    this.vad.reset();
   }
 }

@@ -31,6 +31,23 @@ interface OpenAICompatModelsResponse {
   detail?: string;
 }
 
+const MODELS_FETCH_TIMEOUT_MS = 15_000;
+
+export function classifyGeminiSupportsAudio(modelId: string): boolean {
+  const lower = modelId.toLowerCase();
+  if (/embedding|imagen|veo|gemma|aqa|bisection|text-bison|chat-bison/.test(lower)) {
+    return false;
+  }
+  return /^gemini-(1\.5|2\.0|2\.5|3(\.\d+)?)/.test(lower);
+}
+
+export function classifyNvidiaSupportsAudio(modelId: string): boolean {
+  const lower = modelId.toLowerCase();
+  return /audio|omni|speech|whisper|parakeet|canary|riva|asr|voxtral|ultravox|salmonn|phi-4-multimodal/.test(
+    lower
+  );
+}
+
 export function normalizeGeminiModelsResponse(
   data: GeminiModelsResponse
 ): ProviderModelInfo[] {
@@ -47,10 +64,15 @@ export function normalizeGeminiModelsResponse(
     .map((m) => {
       const id = (m.name ?? "").replace(/^models\//, "").trim();
       const name = (m.displayName ?? id).trim();
-      return { id, name };
+      const supportsAudio = classifyGeminiSupportsAudio(id);
+      return { id, name, supportsAudio };
     })
     .filter((m) => m.id.length > 0)
-    .sort((a, b) => a.id.localeCompare(b.id));
+    .sort((a, b) => {
+      if (a.supportsAudio && !b.supportsAudio) return -1;
+      if (!a.supportsAudio && b.supportsAudio) return 1;
+      return a.id.localeCompare(b.id);
+    });
 }
 
 export function normalizeOpenRouterModelsResponse(
@@ -88,9 +110,14 @@ export function normalizeNvidiaModelsResponse(
     .map((m) => {
       const id = (m.id ?? "").trim();
       const name = (m.name ?? id).trim();
-      return { id, name };
+      const supportsAudio = classifyNvidiaSupportsAudio(id);
+      return { id, name, supportsAudio };
     })
-    .sort((a, b) => a.id.localeCompare(b.id));
+    .sort((a, b) => {
+      if (a.supportsAudio && !b.supportsAudio) return -1;
+      if (!a.supportsAudio && b.supportsAudio) return 1;
+      return a.id.localeCompare(b.id);
+    });
 }
 
 export async function fetchProviderModels(
@@ -113,6 +140,7 @@ export async function fetchProviderModels(
           "x-goog-api-key": trimmedKey,
         },
         cache: "no-store",
+        signal: AbortSignal.timeout(MODELS_FETCH_TIMEOUT_MS),
       }
     );
     const data = (await res.json().catch(() => ({}))) as GeminiModelsResponse;
@@ -133,6 +161,7 @@ export async function fetchProviderModels(
     const res = await fetch("https://openrouter.ai/api/v1/models", {
       headers,
       cache: "no-store",
+      signal: AbortSignal.timeout(MODELS_FETCH_TIMEOUT_MS),
     });
     const data = (await res
       .json()
@@ -158,6 +187,7 @@ export async function fetchProviderModels(
       Authorization: `Bearer ${trimmedKey}`,
     },
     cache: "no-store",
+    signal: AbortSignal.timeout(MODELS_FETCH_TIMEOUT_MS),
   });
   const data = (await res
     .json()

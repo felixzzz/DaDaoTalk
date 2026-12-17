@@ -34,7 +34,8 @@ export class OpenRouterProvider implements AIProvider {
 
   private async requestChatCompletion(
     messages: Array<{ role: string; content: unknown }>,
-    temperature: number
+    temperature: number,
+    jsonMode = false
   ): Promise<string> {
     if (!this.apiKey) {
       throw new Error(
@@ -52,6 +53,7 @@ export class OpenRouterProvider implements AIProvider {
       model: this.model,
       messages,
       temperature,
+      jsonMode,
       extraHeaders: {
         "HTTP-Referer": referer,
         "X-Title": "DaDaoTalk",
@@ -92,7 +94,8 @@ export class OpenRouterProvider implements AIProvider {
 
     const raw = await this.requestChatCompletion(
       [{ role: "user", content }],
-      0.2
+      0.2,
+      true
     );
     const parsed = parseJsonFromLLM<Partial<TranscribeTranslateResult>>(raw);
     return normalizeTranscribeResult(parsed);
@@ -104,7 +107,8 @@ export class OpenRouterProvider implements AIProvider {
     const prompt = buildMinutesPrompt(input);
     const raw = await this.requestChatCompletion(
       [{ role: "user", content: prompt }],
-      0.3
+      0.3,
+      true
     );
     const parsed = parseJsonFromLLM<Partial<BilingualMinutesResult>>(raw);
     return normalizeMinutesResult(parsed);
