@@ -10,7 +10,7 @@ import {
 export const dynamic = "force-dynamic";
 
 const updateSettingsSchema = z.object({
-  aiProvider: z.enum(["gemini", "openrouter"]).optional(),
+  aiProvider: z.enum(["gemini", "openrouter", "nvidia"]).optional(),
   geminiApiKey: z.string().trim().optional(),
   geminiModel: z.string().trim().min(1, "Model Gemini tidak boleh kosong.").optional(),
   openrouterApiKey: z.string().trim().optional(),
@@ -18,6 +18,12 @@ const updateSettingsSchema = z.object({
     .string()
     .trim()
     .min(1, "Model OpenRouter tidak boleh kosong.")
+    .optional(),
+  nvidiaApiKey: z.string().trim().optional(),
+  nvidiaModel: z
+    .string()
+    .trim()
+    .min(1, "Model NVIDIA tidak boleh kosong.")
     .optional(),
   vadSilenceMs: z.coerce
     .number()
@@ -35,11 +41,13 @@ const updateSettingsSchema = z.object({
 
 const testSettingsSchema = z.object({
   action: z.literal("test"),
-  aiProvider: z.enum(["gemini", "openrouter"]).optional(),
+  aiProvider: z.enum(["gemini", "openrouter", "nvidia"]).optional(),
   geminiApiKey: z.string().trim().optional(),
   geminiModel: z.string().trim().optional(),
   openrouterApiKey: z.string().trim().optional(),
   openrouterModel: z.string().trim().optional(),
+  nvidiaApiKey: z.string().trim().optional(),
+  nvidiaModel: z.string().trim().optional(),
 });
 
 export async function GET() {
@@ -96,6 +104,12 @@ export async function PUT(request: NextRequest) {
     if (parsed.data.openrouterModel !== undefined) {
       patch.openrouterModel = parsed.data.openrouterModel;
     }
+    if (parsed.data.nvidiaApiKey !== undefined && parsed.data.nvidiaApiKey !== "") {
+      patch.nvidiaApiKey = parsed.data.nvidiaApiKey;
+    }
+    if (parsed.data.nvidiaModel !== undefined) {
+      patch.nvidiaModel = parsed.data.nvidiaModel;
+    }
     if (parsed.data.vadSilenceMs !== undefined) {
       patch.vadSilenceMs = parsed.data.vadSilenceMs;
     }
@@ -145,6 +159,12 @@ export async function POST(request: NextRequest) {
     }
     if (parsed.data.openrouterModel) {
       overrides.openrouterModel = parsed.data.openrouterModel;
+    }
+    if (parsed.data.nvidiaApiKey) {
+      overrides.nvidiaApiKey = parsed.data.nvidiaApiKey;
+    }
+    if (parsed.data.nvidiaModel) {
+      overrides.nvidiaModel = parsed.data.nvidiaModel;
     }
 
     const provider = await getAIProvider(

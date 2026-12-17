@@ -48,11 +48,13 @@ interface SessionListItem {
 }
 
 interface SettingsStatus {
-  aiProvider: "gemini" | "openrouter";
+  aiProvider: "gemini" | "openrouter" | "nvidia";
   geminiModel: string;
   openrouterModel: string;
+  nvidiaModel: string;
   hasGeminiKey: boolean;
   hasOpenrouterKey: boolean;
+  hasNvidiaKey: boolean;
   vadSilenceMs: number;
   vadMaxChunkMs: number;
 }
@@ -202,15 +204,21 @@ export default function DashboardPage() {
   const activeProviderLabel =
     settings?.aiProvider === "openrouter"
       ? "OpenRouter"
-      : "Google Gemini API (Direct)";
+      : settings?.aiProvider === "nvidia"
+        ? "NVIDIA NIM"
+        : "Google Gemini API (Direct)";
   const activeModel =
     settings?.aiProvider === "openrouter"
       ? settings.openrouterModel
-      : settings?.geminiModel;
+      : settings?.aiProvider === "nvidia"
+        ? settings.nvidiaModel
+        : settings?.geminiModel;
   const isKeyConfigured = settings
     ? settings.aiProvider === "openrouter"
       ? settings.hasOpenrouterKey
-      : settings.hasGeminiKey
+      : settings.aiProvider === "nvidia"
+        ? settings.hasNvidiaKey
+        : settings.hasGeminiKey
     : true;
 
   return (

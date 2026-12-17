@@ -10,6 +10,12 @@ import {
   type MinutesExportData,
 } from "../export/markdown";
 import { buildMinutesDocxBuffer } from "../export/docx";
+import { parseProvider, toPublicAppConfig } from "../settings";
+import {
+  normalizeGeminiModelsResponse,
+  normalizeNvidiaModelsResponse,
+  normalizeOpenRouterModelsResponse,
+} from "../ai/models";
 
 describe("buildTranscribeTranslatePrompt", () => {
   it("injects active glossary terms, Traditional Chinese rules, and domain expertise", () => {
@@ -311,5 +317,87 @@ describe("Minutes export (Markdown, WhatsApp, DOCX)", () => {
     expect(buf.byteLength).toBeGreaterThan(500);
     expect(buf[0]).toBe(0x50);
     expect(buf[1]).toBe(0x4b);
+  });
+});
+
+describe("Provider settings & model list normalization", () => {
+  it("parses gemini, openrouter, and nvidia providers with safe fallback", () => {
+    expect(parseProvider("gemini")).toBe("gemini");
+    expect(parseProvider("openrouter")).toBe("openrouter");
+    expect(parseProvider("nvidia")).toBe("nvidia");
+    expect(parseProvider("unknown")).toBe("gemini");
+    expect(parseProvider(undefined)).toBe("gemini");
+  });
+
+  it("masks API keys and exposes nvidia status in toPublicAppConfig", () => {
+    const pub = toPublicAppConfig({
+      aiProvider: "nvidia",
+      geminiApiKey: "AIzaSy1234567890",
+      geminiModel: "gemini-2.5-flash",
+      openrouterApiKey: "",
+      openrouterModel: "google/gemini-2.5-flash",
+      nvidiaApiKey: "nvapi-secret-key-9876",
+      nvidiaModel: "meta/llama-3.3-70b-instruct",
+      vadSilenceMs: 900,
+      vadMaxChunkMs: 7000,
+    });
+
+    expect(pub.aiProvider).toBe("nvidia");
+    expect(pub.hasGeminiKey).toBe(true);
+    expect(pub.hasOpenrouterKey).toBe(false);
+    expect(pub.hasNvidiaKey).toBe(true);
+    expect(pub.nvidiaKeyPreview).toBe("nvap••••9876");
+    expect(pub.nvidiaModel).toBe("meta/llama-3.3-70b-instruct");
+  });
+
+  it("normalizes Gemini, OpenRouter, and NVIDIA model responses", () => {
+    const geminiModels = normalizeGeminiModelsResponse({
+      models: [
+        {
+          name: "models/gemini-2.5-flash",
+          displayName: "Gemini 2.5 Flash",
+          supportedGenerationMethods: ["generateContent"],
+        },
+        {
+          name: "models/embedding-001",
+          displayName: "Embedding 001",
+          supportedGenerationMethods: ["embedContent"],
+        },
+      ],
+    });
+    expect(geminiModels).toEqual([
+      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
+    ]);
+
+    const openrouterModels = normalizeOpenRouterModelsResponse({
+      data: [
+        {
+          id: "meta-llama/llama-3.3-70b-instruct",
+          name: "Llama 3.3",
+          architecture: { input_modalities: ["text"] },
+        },
+        {
+          id: "google/gemini-2.5-flash",
+          name: "Gemini 2.5 Flash",
+          architecture: { input_modalities: ["text", "audio"] },
+        },
+      ],
+    });
+    expect(openrouterModels[0]).toEqual({
+      id: "google/gemini-2.5-flash",
+      name: "Gemini 2.5 Flash",
+      supportsAudio: true,
+    });
+
+    const nvidiaModels = normalizeNvidiaModelsResponse({
+      data: [
+        { id: "qwen/qwen2.5-72b-instruct" },
+        { id: "meta/llama-3.3-70b-instruct" },
+      ],
+    });
+    expect(nvidiaModels.map((m) => m.id)).toEqual([
+      "meta/llama-3.3-70b-instruct",
+      "qwen/qwen2.5-72b-instruct",
+    ]);
   });
 });

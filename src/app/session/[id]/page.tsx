@@ -66,11 +66,13 @@ interface SegmentData {
 }
 
 interface PublicSettings {
-  aiProvider: "gemini" | "openrouter";
+  aiProvider: "gemini" | "openrouter" | "nvidia";
   geminiModel: string;
   openrouterModel: string;
+  nvidiaModel: string;
   hasGeminiKey: boolean;
   hasOpenrouterKey: boolean;
+  hasNvidiaKey: boolean;
   vadSilenceMs: number;
   vadMaxChunkMs: number;
 }
@@ -589,7 +591,8 @@ export default function OperatorStudioPage() {
   const missingApiKey =
     settings !== null &&
     ((settings.aiProvider === "gemini" && !settings.hasGeminiKey) ||
-      (settings.aiProvider === "openrouter" && !settings.hasOpenrouterKey));
+      (settings.aiProvider === "openrouter" && !settings.hasOpenrouterKey) ||
+      (settings.aiProvider === "nvidia" && !settings.hasNvidiaKey));
 
   if (loading) {
     return (
@@ -725,7 +728,9 @@ export default function OperatorStudioPage() {
               <strong>
                 {settings?.aiProvider === "openrouter"
                   ? "OpenRouter"
-                  : "Google Gemini"}
+                  : settings?.aiProvider === "nvidia"
+                    ? "NVIDIA NIM"
+                    : "Google Gemini"}
               </strong>
               ) belum dikonfigurasi. Terjemahan AI tidak akan berjalan sebelum
               diisi.

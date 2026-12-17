@@ -9,24 +9,34 @@ import {
   KeyRound,
   Loader2,
   PlugZap,
+  RefreshCw,
   Save,
   Sliders,
   Sparkles,
   XCircle,
 } from "lucide-react";
 
-type AIProviderType = "gemini" | "openrouter";
+type AIProviderType = "gemini" | "openrouter" | "nvidia";
 
 interface PublicAppConfig {
   aiProvider: AIProviderType;
   geminiModel: string;
   openrouterModel: string;
+  nvidiaModel: string;
   hasGeminiKey: boolean;
   hasOpenrouterKey: boolean;
+  hasNvidiaKey: boolean;
   geminiKeyPreview: string;
   openrouterKeyPreview: string;
+  nvidiaKeyPreview: string;
   vadSilenceMs: number;
   vadMaxChunkMs: number;
+}
+
+interface ProviderModelInfo {
+  id: string;
+  name: string;
+  supportsAudio?: boolean;
 }
 
 interface TestResult {
@@ -48,6 +58,128 @@ const OPENROUTER_PRESETS = [
   "openai/gpt-4o-audio-preview",
 ];
 
+const NVIDIA_PRESETS = [
+  "meta/llama-3.3-70b-instruct",
+  "qwen/qwen2.5-72b-instruct",
+  "deepseek-ai/deepseek-r1",
+];
+
+function ModelSelectorField(props: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (val: string) => void;
+  placeholder: string;
+  presets: string[];
+  models: ProviderModelInfo[];
+  loadingModels: boolean;
+  modelsError: string | null;
+  onLoadModels: () => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const filteredModels = props.models.filter((m) => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label
+          htmlFor={props.id}
+          className="block text-xs font-semibold text-stone-700"
+        >
+          {props.label}
+        </label>
+        <button
+          type="button"
+          onClick={props.onLoadModels}
+          disabled={props.loadingModels}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] font-semibold text-stone-700 transition-colors hover:bg-stone-100 disabled:opacity-60"
+        >
+          <RefreshCw
+            className={`h-3 w-3 ${props.loadingModels ? "animate-spin text-amber-700" : ""}`}
+          />
+          {props.loadingModels ? "Memuat model..." : "Muat dari Provider"}
+        </button>
+      </div>
+
+      <input
+        id={props.id}
+        type="text"
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        placeholder={props.placeholder}
+        className="mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 font-mono text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+      />
+
+      {props.modelsError && (
+        <p className="mt-1.5 text-xs text-red-600">{props.modelsError}</p>
+      )}
+
+      {props.models.length > 0 && (
+        <div className="mt-2.5 space-y-2 rounded-xl border border-stone-200 bg-stone-50/70 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-stone-600">
+              Model tersedia dari provider ({filteredModels.length}/
+              {props.models.length})
+            </span>
+            {props.models.length > 10 && (
+              <input
+                type="text"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Cari model..."
+                className="w-44 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-xs text-stone-800 focus:border-amber-600 focus:outline-none"
+              />
+            )}
+          </div>
+          <select
+            value={
+              filteredModels.some((m) => m.id === props.value)
+                ? props.value
+                : ""
+            }
+            onChange={(e) => {
+              if (e.target.value) props.onChange(e.target.value);
+            }}
+            className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-mono text-xs text-stone-900 focus:border-amber-600 focus:outline-none"
+          >
+            <option value="">-- Pilih model dari daftar provider --</option>
+            {filteredModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id}
+                {m.supportsAudio ? " [Audio]" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] text-stone-500">Preset:</span>
+        {props.presets.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            onClick={() => props.onChange(preset)}
+            className={`rounded-md px-2 py-0.5 font-mono text-[11px] transition-colors ${
+              props.value === preset
+                ? "bg-amber-700 text-white"
+                : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+            }`}
+          >
+            {preset}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -60,16 +192,45 @@ export default function SettingsPage() {
   const [openrouterModel, setOpenrouterModel] = useState(
     "google/gemini-2.5-flash"
   );
+  const [nvidiaApiKey, setNvidiaApiKey] = useState("");
+  const [nvidiaModel, setNvidiaModel] = useState(
+    "meta/llama-3.3-70b-instruct"
+  );
   const [vadSilenceMs, setVadSilenceMs] = useState(900);
   const [vadMaxChunkMs, setVadMaxChunkMs] = useState(7000);
 
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
   const [hasOpenrouterKey, setHasOpenrouterKey] = useState(false);
+  const [hasNvidiaKey, setHasNvidiaKey] = useState(false);
   const [geminiKeyPreview, setGeminiKeyPreview] = useState("");
   const [openrouterKeyPreview, setOpenrouterKeyPreview] = useState("");
+  const [nvidiaKeyPreview, setNvidiaKeyPreview] = useState("");
 
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showOpenrouterKey, setShowOpenrouterKey] = useState(false);
+  const [showNvidiaKey, setShowNvidiaKey] = useState(false);
+
+  const [modelsByProvider, setModelsByProvider] = useState<
+    Record<AIProviderType, ProviderModelInfo[]>
+  >({
+    gemini: [],
+    openrouter: [],
+    nvidia: [],
+  });
+  const [loadingModels, setLoadingModels] = useState<
+    Record<AIProviderType, boolean>
+  >({
+    gemini: false,
+    openrouter: false,
+    nvidia: false,
+  });
+  const [modelsError, setModelsError] = useState<
+    Record<AIProviderType, string | null>
+  >({
+    gemini: null,
+    openrouter: null,
+    nvidia: null,
+  });
 
   const [saveNotice, setSaveNotice] = useState<{
     type: "success" | "error";
@@ -78,13 +239,22 @@ export default function SettingsPage() {
   const [testResult, setTestResult] = useState<TestResult | null>(null);
 
   const applyConfig = useCallback((cfg: PublicAppConfig) => {
-    setAiProvider(cfg.aiProvider === "openrouter" ? "openrouter" : "gemini");
+    setAiProvider(
+      cfg.aiProvider === "openrouter"
+        ? "openrouter"
+        : cfg.aiProvider === "nvidia"
+          ? "nvidia"
+          : "gemini"
+    );
     setGeminiModel(cfg.geminiModel || "gemini-2.5-flash");
     setOpenrouterModel(cfg.openrouterModel || "google/gemini-2.5-flash");
+    setNvidiaModel(cfg.nvidiaModel || "meta/llama-3.3-70b-instruct");
     setHasGeminiKey(Boolean(cfg.hasGeminiKey));
     setHasOpenrouterKey(Boolean(cfg.hasOpenrouterKey));
+    setHasNvidiaKey(Boolean(cfg.hasNvidiaKey));
     setGeminiKeyPreview(cfg.geminiKeyPreview || "");
     setOpenrouterKeyPreview(cfg.openrouterKeyPreview || "");
+    setNvidiaKeyPreview(cfg.nvidiaKeyPreview || "");
     setVadSilenceMs(
       typeof cfg.vadSilenceMs === "number" ? cfg.vadSilenceMs : 900
     );
@@ -93,6 +263,62 @@ export default function SettingsPage() {
     );
   }, []);
 
+  const fetchModelsForProvider = useCallback(
+    async (
+      provider: AIProviderType,
+      options?: { silent?: boolean; overrideKey?: string }
+    ) => {
+      setLoadingModels((prev) => ({ ...prev, [provider]: true }));
+      if (!options?.silent) {
+        setModelsError((prev) => ({ ...prev, [provider]: null }));
+      }
+
+      try {
+        const keyOverride =
+          options?.overrideKey ??
+          (provider === "gemini"
+            ? geminiApiKey.trim()
+            : provider === "openrouter"
+              ? openrouterApiKey.trim()
+              : nvidiaApiKey.trim());
+
+        const res = await fetch("/api/settings/models", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider,
+            ...(keyOverride ? { apiKey: keyOverride } : {}),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !Array.isArray(data?.models)) {
+          if (!options?.silent) {
+            setModelsError((prev) => ({
+              ...prev,
+              [provider]: data?.error || "Gagal memuat daftar model.",
+            }));
+          }
+          return;
+        }
+        setModelsByProvider((prev) => ({
+          ...prev,
+          [provider]: data.models,
+        }));
+        setModelsError((prev) => ({ ...prev, [provider]: null }));
+      } catch {
+        if (!options?.silent) {
+          setModelsError((prev) => ({
+            ...prev,
+            [provider]: "Kesalahan jaringan saat memuat daftar model.",
+          }));
+        }
+      } finally {
+        setLoadingModels((prev) => ({ ...prev, [provider]: false }));
+      }
+    },
+    [geminiApiKey, openrouterApiKey, nvidiaApiKey]
+  );
+
   const loadSettings = useCallback(async () => {
     setLoading(true);
     try {
@@ -100,6 +326,15 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error("Gagal memuat pengaturan.");
       const data: PublicAppConfig = await res.json();
       applyConfig(data);
+
+      // Auto-load model lists silently for configured providers (and OpenRouter public list)
+      if (data.hasGeminiKey) {
+        void fetchModelsForProvider("gemini", { silent: true });
+      }
+      void fetchModelsForProvider("openrouter", { silent: true });
+      if (data.hasNvidiaKey) {
+        void fetchModelsForProvider("nvidia", { silent: true });
+      }
     } catch {
       setSaveNotice({
         type: "error",
@@ -108,7 +343,7 @@ export default function SettingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [applyConfig]);
+  }, [applyConfig, fetchModelsForProvider]);
 
   useEffect(() => {
     void loadSettings();
@@ -124,6 +359,7 @@ export default function SettingsPage() {
         aiProvider,
         geminiModel: geminiModel.trim() || "gemini-2.5-flash",
         openrouterModel: openrouterModel.trim() || "google/gemini-2.5-flash",
+        nvidiaModel: nvidiaModel.trim() || "meta/llama-3.3-70b-instruct",
         vadSilenceMs,
         vadMaxChunkMs,
       };
@@ -132,6 +368,9 @@ export default function SettingsPage() {
       }
       if (openrouterApiKey.trim()) {
         payload.openrouterApiKey = openrouterApiKey.trim();
+      }
+      if (nvidiaApiKey.trim()) {
+        payload.nvidiaApiKey = nvidiaApiKey.trim();
       }
 
       const res = await fetch("/api/settings", {
@@ -151,6 +390,7 @@ export default function SettingsPage() {
       applyConfig(data as PublicAppConfig);
       setGeminiApiKey("");
       setOpenrouterApiKey("");
+      setNvidiaApiKey("");
       setSaveNotice({
         type: "success",
         text: "Pengaturan berhasil disimpan.",
@@ -168,18 +408,29 @@ export default function SettingsPage() {
   const handleTestConnection = async () => {
     setTesting(true);
     setTestResult(null);
+    const activeModelForProvider =
+      aiProvider === "openrouter"
+        ? openrouterModel
+        : aiProvider === "nvidia"
+          ? nvidiaModel
+          : geminiModel;
+
     try {
       const payload: Record<string, unknown> = {
         action: "test",
         aiProvider,
         geminiModel: geminiModel.trim() || "gemini-2.5-flash",
         openrouterModel: openrouterModel.trim() || "google/gemini-2.5-flash",
+        nvidiaModel: nvidiaModel.trim() || "meta/llama-3.3-70b-instruct",
       };
       if (geminiApiKey.trim()) {
         payload.geminiApiKey = geminiApiKey.trim();
       }
       if (openrouterApiKey.trim()) {
         payload.openrouterApiKey = openrouterApiKey.trim();
+      }
+      if (nvidiaApiKey.trim()) {
+        payload.nvidiaApiKey = nvidiaApiKey.trim();
       }
 
       const res = await fetch("/api/settings", {
@@ -192,7 +443,7 @@ export default function SettingsPage() {
         setTestResult({
           ok: false,
           provider: aiProvider,
-          model: aiProvider === "openrouter" ? openrouterModel : geminiModel,
+          model: activeModelForProvider,
           message: data?.error || "Gagal menguji koneksi AI.",
         });
         return;
@@ -201,9 +452,7 @@ export default function SettingsPage() {
       setTestResult({
         ok: Boolean(data.ok),
         provider: data.provider || aiProvider,
-        model:
-          data.model ||
-          (aiProvider === "openrouter" ? openrouterModel : geminiModel),
+        model: data.model || activeModelForProvider,
         message:
           data.message ||
           (data.ok ? "Koneksi AI berhasil." : "Koneksi AI gagal."),
@@ -212,7 +461,7 @@ export default function SettingsPage() {
       setTestResult({
         ok: false,
         provider: aiProvider,
-        model: aiProvider === "openrouter" ? openrouterModel : geminiModel,
+        model: activeModelForProvider,
         message: "Kesalahan jaringan saat menguji koneksi ke server.",
       });
     } finally {
@@ -241,8 +490,9 @@ export default function SettingsPage() {
           Pengaturan
         </h1>
         <p className="mt-1.5 text-sm text-stone-600">
-          Pilih penyedia AI aktif (Google Gemini Direct atau OpenRouter), atur
-          API Key &amp; model, serta sesuaikan parameter deteksi suara (VAD).
+          Pilih penyedia AI aktif (Google Gemini Direct, OpenRouter, atau NVIDIA
+          NIM), muat daftar model dari provider, atur API Key, serta sesuaikan
+          parameter deteksi suara (VAD).
         </p>
       </div>
 
@@ -256,7 +506,7 @@ export default function SettingsPage() {
             </h2>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             {/* Google Gemini Direct */}
             <button
               type="button"
@@ -338,6 +588,46 @@ export default function SettingsPage() {
                 )}
               </div>
             </button>
+
+            {/* NVIDIA NIM */}
+            <button
+              type="button"
+              onClick={() => setAiProvider("nvidia")}
+              className={`flex flex-col rounded-xl border-2 p-4 text-left transition-all ${
+                aiProvider === "nvidia"
+                  ? "border-amber-600 bg-amber-50/50 shadow-xs"
+                  : "border-stone-200 bg-white hover:border-stone-300"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 text-sm font-bold text-stone-900">
+                  <Cpu className="h-4 w-4 text-emerald-700" />
+                  NVIDIA NIM
+                </span>
+                <span
+                  className={`h-4 w-4 rounded-full border-2 ${
+                    aiProvider === "nvidia"
+                      ? "border-amber-600 bg-amber-600 ring-2 ring-amber-200"
+                      : "border-stone-300"
+                  }`}
+                />
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-stone-600">
+                Endpoint NVIDIA NIM (<span className="font-mono">build.nvidia.com</span>)
+                untuk model Llama, Qwen, DeepSeek, dan model teks/notulensi.
+              </p>
+              <div className="mt-3 text-[11px] font-medium">
+                {hasNvidiaKey ? (
+                  <span className="text-emerald-700">
+                    ✓ API Key tersimpan ({nvidiaKeyPreview || "terkonfigurasi"})
+                  </span>
+                ) : (
+                  <span className="text-amber-700">
+                    • API Key belum diisi
+                  </span>
+                )}
+              </div>
+            </button>
           </div>
         </section>
 
@@ -397,39 +687,18 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="gemini-model"
-                className="block text-xs font-semibold text-stone-700"
-              >
-                Model Gemini
-              </label>
-              <input
-                id="gemini-model"
-                type="text"
-                value={geminiModel}
-                onChange={(e) => setGeminiModel(e.target.value)}
-                placeholder="gemini-2.5-flash"
-                className="mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 font-mono text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-              />
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-stone-500">Preset:</span>
-                {GEMINI_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setGeminiModel(preset)}
-                    className={`rounded-md px-2 py-0.5 font-mono text-[11px] transition-colors ${
-                      geminiModel === preset
-                        ? "bg-amber-700 text-white"
-                        : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                    }`}
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ModelSelectorField
+              id="gemini-model"
+              label="Model Gemini"
+              value={geminiModel}
+              onChange={setGeminiModel}
+              placeholder="gemini-2.5-flash"
+              presets={GEMINI_PRESETS}
+              models={modelsByProvider.gemini}
+              loadingModels={loadingModels.gemini}
+              modelsError={modelsError.gemini}
+              onLoadModels={() => void fetchModelsForProvider("gemini")}
+            />
           </div>
         </section>
 
@@ -489,39 +758,89 @@ export default function SettingsPage() {
               </div>
             </div>
 
+            <ModelSelectorField
+              id="openrouter-model"
+              label="Model OpenRouter (Audio-Capable)"
+              value={openrouterModel}
+              onChange={setOpenrouterModel}
+              placeholder="google/gemini-2.5-flash"
+              presets={OPENROUTER_PRESETS}
+              models={modelsByProvider.openrouter}
+              loadingModels={loadingModels.openrouter}
+              modelsError={modelsError.openrouter}
+              onLoadModels={() => void fetchModelsForProvider("openrouter")}
+            />
+          </div>
+        </section>
+
+        {/* NVIDIA NIM Config */}
+        <section
+          className={`rounded-2xl border bg-white p-6 shadow-xs transition-opacity ${
+            aiProvider === "nvidia"
+              ? "border-amber-300/90"
+              : "border-stone-200 opacity-85"
+          }`}
+        >
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-bold text-stone-900">
+              Konfigurasi NVIDIA NIM
+            </h2>
+            {aiProvider === "nvidia" && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                Aktif
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-4">
             <div>
               <label
-                htmlFor="openrouter-model"
+                htmlFor="nvidia-key"
                 className="block text-xs font-semibold text-stone-700"
               >
-                Model OpenRouter (Audio-Capable)
+                NVIDIA API Key
               </label>
-              <input
-                id="openrouter-model"
-                type="text"
-                value={openrouterModel}
-                onChange={(e) => setOpenrouterModel(e.target.value)}
-                placeholder="google/gemini-2.5-flash"
-                className="mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 font-mono text-sm text-stone-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
-              />
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-stone-500">Preset:</span>
-                {OPENROUTER_PRESETS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setOpenrouterModel(preset)}
-                    className={`rounded-md px-2 py-0.5 font-mono text-[11px] transition-colors ${
-                      openrouterModel === preset
-                        ? "bg-amber-700 text-white"
-                        : "bg-stone-100 text-stone-700 hover:bg-stone-200"
-                    }`}
-                  >
-                    {preset}
-                  </button>
-                ))}
+              <div className="relative mt-1.5">
+                <input
+                  id="nvidia-key"
+                  type={showNvidiaKey ? "text" : "password"}
+                  autoComplete="off"
+                  value={nvidiaApiKey}
+                  onChange={(e) => setNvidiaApiKey(e.target.value)}
+                  placeholder={
+                    hasNvidiaKey
+                      ? `Tersimpan: ${nvidiaKeyPreview || "••••••••"} (kosongkan jika tidak ingin mengubah)`
+                      : "nvapi-..."
+                  }
+                  className="w-full rounded-xl border border-stone-300 bg-white py-2.5 pl-3.5 pr-11 font-mono text-sm text-stone-900 placeholder:font-sans placeholder:text-stone-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNvidiaKey((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                  aria-label="Tampilkan atau sembunyikan NVIDIA API Key"
+                >
+                  {showNvidiaKey ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
               </div>
             </div>
+
+            <ModelSelectorField
+              id="nvidia-model"
+              label="Model NVIDIA NIM"
+              value={nvidiaModel}
+              onChange={setNvidiaModel}
+              placeholder="meta/llama-3.3-70b-instruct"
+              presets={NVIDIA_PRESETS}
+              models={modelsByProvider.nvidia}
+              loadingModels={loadingModels.nvidia}
+              modelsError={modelsError.nvidia}
+              onLoadModels={() => void fetchModelsForProvider("nvidia")}
+            />
           </div>
         </section>
 

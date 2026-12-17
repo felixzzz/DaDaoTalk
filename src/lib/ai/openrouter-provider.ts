@@ -3,6 +3,10 @@ import {
   normalizeTranscribeResult,
 } from "./gemini-provider";
 import {
+  detectAudioFormat,
+  requestOpenAICompatChatCompletion,
+} from "./openai-compat";
+import {
   buildMinutesPrompt,
   buildTranscribeTranslatePrompt,
   parseJsonFromLLM,
@@ -17,48 +21,6 @@ import type {
 } from "./types";
 
 const OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions";
-
-interface OpenRouterContentPart {
-  type: string;
-  text?: string;
-}
-
-interface OpenRouterResponse {
-  choices?: Array<{
-    message?: {
-      content?: string | OpenRouterContentPart[];
-    };
-  }>;
-  error?: {
-    message?: string;
-  };
-}
-
-function detectAudioFormat(mimeType?: string): string {
-  if (!mimeType) return "wav";
-  const lower = mimeType.toLowerCase();
-  if (lower.includes("wav")) return "wav";
-  if (lower.includes("mp3") || lower.includes("mpeg")) return "mp3";
-  if (lower.includes("ogg")) return "ogg";
-  if (lower.includes("webm")) return "webm";
-  if (lower.includes("flac")) return "flac";
-  if (lower.includes("m4a") || lower.includes("mp4")) return "m4a";
-  return "wav";
-}
-
-function extractMessageText(data: OpenRouterResponse): string {
-  const content = data.choices?.[0]?.message?.content;
-  if (typeof content === "string") {
-    return content;
-  }
-  if (Array.isArray(content)) {
-    return content
-      .filter((part) => part.type === "text" && typeof part.text === "string")
-      .map((part) => part.text ?? "")
-      .join("\n");
-  }
-  return "";
-}
 
 export class OpenRouterProvider implements AIProvider {
   readonly name = "openrouter" as const;
@@ -83,34 +45,18 @@ export class OpenRouterProvider implements AIProvider {
     const referer =
       process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-    const response = await fetch(OPENROUTER_API_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        "Content-Type": "application/json",
+    return requestOpenAICompatChatCompletion({
+      url: OPENROUTER_API_URL,
+      providerLabel: "OpenRouter",
+      apiKey: this.apiKey,
+      model: this.model,
+      messages,
+      temperature,
+      extraHeaders: {
         "HTTP-Referer": referer,
         "X-Title": "DaDaoTalk",
       },
-      body: JSON.stringify({
-        model: this.model,
-        messages,
-        temperature,
-      }),
     });
-
-    const data = (await response.json().catch(() => ({}))) as OpenRouterResponse;
-
-    if (!response.ok) {
-      const detail =
-        data.error?.message || `HTTP ${response.status} ${response.statusText}`;
-      throw new Error(`OpenRouter error: ${detail}`);
-    }
-
-    const text = extractMessageText(data).trim();
-    if (!text) {
-      throw new Error("OpenRouter mengembalikan respons kosong.");
-    }
-    return text;
   }
 
   async transcribeAndTranslate(

@@ -1,5 +1,6 @@
 import { type AppConfig, getAppConfig } from "@/lib/settings";
 import { GeminiProvider } from "./gemini-provider";
+import { NvidiaProvider } from "./nvidia-provider";
 import { OpenRouterProvider } from "./openrouter-provider";
 import type { AIProvider } from "./types";
 
@@ -10,7 +11,9 @@ export {
   parseJsonFromLLM,
 } from "./prompts";
 export { GeminiProvider } from "./gemini-provider";
+export { NvidiaProvider } from "./nvidia-provider";
 export { OpenRouterProvider } from "./openrouter-provider";
+export { fetchProviderModels, type ProviderModelInfo } from "./models";
 
 export async function getAIProvider(
   override?: Partial<AppConfig>
@@ -35,6 +38,14 @@ export async function getAIProvider(
       override?.openrouterModel && override.openrouterModel.trim()
         ? override.openrouterModel.trim()
         : base.openrouterModel,
+    nvidiaApiKey:
+      override?.nvidiaApiKey && override.nvidiaApiKey.trim()
+        ? override.nvidiaApiKey.trim()
+        : base.nvidiaApiKey,
+    nvidiaModel:
+      override?.nvidiaModel && override.nvidiaModel.trim()
+        ? override.nvidiaModel.trim()
+        : base.nvidiaModel,
     vadSilenceMs: override?.vadSilenceMs ?? base.vadSilenceMs,
     vadMaxChunkMs: override?.vadMaxChunkMs ?? base.vadMaxChunkMs,
   };
@@ -43,6 +54,13 @@ export async function getAIProvider(
     return new OpenRouterProvider({
       apiKey: merged.openrouterApiKey,
       model: merged.openrouterModel,
+    });
+  }
+
+  if (merged.aiProvider === "nvidia") {
+    return new NvidiaProvider({
+      apiKey: merged.nvidiaApiKey,
+      model: merged.nvidiaModel,
     });
   }
 

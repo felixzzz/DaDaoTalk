@@ -1,7 +1,7 @@
 import { getDb } from "@/db";
 import { appSettings } from "@/db/schema";
 
-export type AIProviderType = "gemini" | "openrouter";
+export type AIProviderType = "gemini" | "openrouter" | "nvidia";
 
 export interface AppConfig {
   aiProvider: AIProviderType;
@@ -9,6 +9,8 @@ export interface AppConfig {
   geminiModel: string;
   openrouterApiKey: string;
   openrouterModel: string;
+  nvidiaApiKey: string;
+  nvidiaModel: string;
   vadSilenceMs: number;
   vadMaxChunkMs: number;
 }
@@ -17,16 +19,20 @@ export interface PublicAppConfig {
   aiProvider: AIProviderType;
   geminiModel: string;
   openrouterModel: string;
+  nvidiaModel: string;
   hasGeminiKey: boolean;
   hasOpenrouterKey: boolean;
+  hasNvidiaKey: boolean;
   geminiKeyPreview: string;
   openrouterKeyPreview: string;
+  nvidiaKeyPreview: string;
   vadSilenceMs: number;
   vadMaxChunkMs: number;
 }
 
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 const DEFAULT_OPENROUTER_MODEL = "google/gemini-2.5-flash";
+const DEFAULT_NVIDIA_MODEL = "meta/llama-3.3-70b-instruct";
 const DEFAULT_VAD_SILENCE_MS = 900;
 const DEFAULT_VAD_MAX_CHUNK_MS = 7000;
 
@@ -36,12 +42,16 @@ const SETTING_KEYS = {
   geminiModel: "gemini_model",
   openrouterApiKey: "openrouter_api_key",
   openrouterModel: "openrouter_model",
+  nvidiaApiKey: "nvidia_api_key",
+  nvidiaModel: "nvidia_model",
   vadSilenceMs: "vad_silence_ms",
   vadMaxChunkMs: "vad_max_chunk_ms",
 } as const;
 
-function parseProvider(value: string | undefined): AIProviderType {
-  return value === "openrouter" ? "openrouter" : "gemini";
+export function parseProvider(value: string | undefined): AIProviderType {
+  if (value === "openrouter") return "openrouter";
+  if (value === "nvidia") return "nvidia";
+  return "gemini";
 }
 
 function parseIntClamped(
@@ -68,10 +78,13 @@ export function toPublicAppConfig(config: AppConfig): PublicAppConfig {
     aiProvider: config.aiProvider,
     geminiModel: config.geminiModel,
     openrouterModel: config.openrouterModel,
+    nvidiaModel: config.nvidiaModel,
     hasGeminiKey: config.geminiApiKey.trim().length > 0,
     hasOpenrouterKey: config.openrouterApiKey.trim().length > 0,
+    hasNvidiaKey: config.nvidiaApiKey.trim().length > 0,
     geminiKeyPreview: maskApiKey(config.geminiApiKey),
     openrouterKeyPreview: maskApiKey(config.openrouterApiKey),
+    nvidiaKeyPreview: maskApiKey(config.nvidiaApiKey),
     vadSilenceMs: config.vadSilenceMs,
     vadMaxChunkMs: config.vadMaxChunkMs,
   };
@@ -121,6 +134,18 @@ export async function getAppConfig(): Promise<AppConfig> {
     DEFAULT_OPENROUTER_MODEL
   ).trim() || DEFAULT_OPENROUTER_MODEL;
 
+  const nvidiaApiKey = (
+    dbMap.get(SETTING_KEYS.nvidiaApiKey) ??
+    process.env.NVIDIA_API_KEY ??
+    ""
+  ).trim();
+
+  const nvidiaModel = (
+    dbMap.get(SETTING_KEYS.nvidiaModel) ??
+    process.env.NVIDIA_MODEL ??
+    DEFAULT_NVIDIA_MODEL
+  ).trim() || DEFAULT_NVIDIA_MODEL;
+
   const vadSilenceMs = parseIntClamped(
     dbMap.get(SETTING_KEYS.vadSilenceMs) ?? process.env.VAD_SILENCE_MS,
     DEFAULT_VAD_SILENCE_MS,
@@ -141,6 +166,8 @@ export async function getAppConfig(): Promise<AppConfig> {
     geminiModel,
     openrouterApiKey,
     openrouterModel,
+    nvidiaApiKey,
+    nvidiaModel,
     vadSilenceMs,
     vadMaxChunkMs,
   };
@@ -185,6 +212,18 @@ export async function updateAppConfig(
     entries.push({
       key: SETTING_KEYS.openrouterModel,
       value: patch.openrouterModel.trim(),
+    });
+  }
+  if (patch.nvidiaApiKey !== undefined) {
+    entries.push({
+      key: SETTING_KEYS.nvidiaApiKey,
+      value: patch.nvidiaApiKey.trim(),
+    });
+  }
+  if (patch.nvidiaModel !== undefined && patch.nvidiaModel.trim()) {
+    entries.push({
+      key: SETTING_KEYS.nvidiaModel,
+      value: patch.nvidiaModel.trim(),
     });
   }
   if (patch.vadSilenceMs !== undefined) {
