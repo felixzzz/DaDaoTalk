@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { transcriptSegments } from "@/db/schema";
+import { emitSegmentDeleted, emitSegmentUpdated } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +71,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    emitSegmentUpdated(id, updated);
+
     return NextResponse.json({ segment: updated });
   } catch (error) {
     console.error("PATCH /api/sessions/[id]/segments/[segmentId] error:", error);
@@ -106,6 +109,8 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
         { status: 404 }
       );
     }
+
+    emitSegmentDeleted(id, deleted.id);
 
     return NextResponse.json({ ok: true, id: deleted.id });
   } catch (error) {

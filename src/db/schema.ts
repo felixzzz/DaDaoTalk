@@ -6,6 +6,7 @@ import {
   timestamp,
   jsonb,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export type SessionMode = "meeting" | "mimbar";
@@ -68,7 +69,10 @@ export const transcriptSegments = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("idx_segments_session_seq").on(table.sessionId, table.seq)]
+  (table) => [
+    index("idx_segments_session_seq").on(table.sessionId, table.seq),
+    uniqueIndex("uidx_segments_session_seq").on(table.sessionId, table.seq),
+  ]
 );
 
 export const meetingMinutes = pgTable("meeting_minutes", {

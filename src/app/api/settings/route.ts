@@ -37,6 +37,11 @@ const updateSettingsSchema = z.object({
     .min(2000, "Durasi segmen maksimal minimal 2000 ms.")
     .max(30000, "Durasi segmen maksimal maksimal 30000 ms.")
     .optional(),
+  vadRmsThreshold: z.coerce
+    .number()
+    .min(0.002, "Ambang batas suara (VAD RMS) minimal 0.002.")
+    .max(0.15, "Ambang batas suara (VAD RMS) maksimal 0.15.")
+    .optional(),
 });
 
 const testSettingsSchema = z.object({
@@ -115,6 +120,9 @@ export async function PUT(request: NextRequest) {
     }
     if (parsed.data.vadMaxChunkMs !== undefined) {
       patch.vadMaxChunkMs = parsed.data.vadMaxChunkMs;
+    }
+    if (parsed.data.vadRmsThreshold !== undefined) {
+      patch.vadRmsThreshold = parsed.data.vadRmsThreshold;
     }
 
     const updated = await updateAppConfig(patch);

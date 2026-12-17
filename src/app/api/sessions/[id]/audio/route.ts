@@ -11,9 +11,20 @@ import {
 } from "@/db/schema";
 import { getAIProvider } from "@/lib/ai";
 import { createId } from "@/lib/id";
+import { emitSegment } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_AUDIO_BASE64_LENGTH = 14 * 1024 * 1024; // ~14 MB base64 (~10 MB binary)
+const MAX_SEQ_INSERT_ATTEMPTS = 3;
+
+function isUniqueViolationError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: unknown; cause?: { code?: unknown } };
+  return err.code === "23505" || err.cause?.code === "23505";
+}
 
 const audioJsonSchema = z
   .object({
@@ -46,6 +57,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
       const mimeField = formData.get("mimeType");
 
       if (audioFile instanceof File && audioFile.size > 0) {
+        if (audioFile.size > MAX_AUDIO_FILE_BYTES) {
+          return NextResponse.json(
+            { error: "Ukuran file audio melebihi batas maksimal 10 MB." },
+            { status: 413 }
+          );
+        }
         const arrayBuffer = await audioFile.arrayBuffer();
         audioBase64 = Buffer.from(arrayBuffer).toString("base64");
         mimeType =
@@ -90,6 +107,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
       }
 
       audioBase64 = parsed.data.audioBase64;
+      if (audioBase64 && audioBase64.length > MAX_AUDIO_BASE64_LENGTH) {
+        return NextResponse.json(
+          { error: "Ukuran payload audio melebihi batas maksimal 10 MB." },
+          { status: 413 }
+        );
+      }
       mimeType = parsed.data.mimeType;
       manualText = parsed.data.manualText;
       directionOverride = parsed.data.direction;
@@ -155,26 +178,47 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ skipped: true, segment: null });
     }
 
-    const [maxRow] = await db
-      .select({ maxSeq: max(transcriptSegments.seq) })
-      .from(transcriptSegments)
-      .where(eq(transcriptSegments.sessionId, id));
+    let segment: typeof transcriptSegments.$inferSelect | undefined;
 
-    const nextSeq = (maxRow?.maxSeq ?? 0) + 1;
+    for (let attempt = 1; attempt <= MAX_SEQ_INSERT_ATTEMPTS; attempt++) {
+      const [maxRow] = await db
+        .select({ maxSeq: max(transcriptSegments.seq) })
+        .from(transcriptSegments)
+        .where(eq(transcriptSegments.sessionId, id));
 
-    const [segment] = await db
-      .insert(transcriptSegments)
-      .values({
-        id: createId("seg"),
-        sessionId: id,
-        seq: nextSeq,
-        detectedLang: result.detectedLang ?? "id",
-        sourceText: result.sourceText?.trim() || manualText || textId || textZhTw,
-        textId,
-        textZhTw,
-        pinyin: result.pinyin?.trim() ?? "",
-      })
-      .returning();
+      const nextSeq = (maxRow?.maxSeq ?? 0) + 1;
+
+      try {
+        const [inserted] = await db
+          .insert(transcriptSegments)
+          .values({
+            id: createId("seg"),
+            sessionId: id,
+            seq: nextSeq,
+            detectedLang: result.detectedLang ?? "id",
+            sourceText:
+              result.sourceText?.trim() || manualText || textId || textZhTw,
+            textId,
+            textZhTw,
+            pinyin: result.pinyin?.trim() ?? "",
+          })
+          .returning();
+
+        segment = inserted;
+        break;
+      } catch (err) {
+        if (isUniqueViolationError(err) && attempt < MAX_SEQ_INSERT_ATTEMPTS) {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!segment) {
+      throw new Error("Gagal menyimpan segmen transkrip.");
+    }
+
+    emitSegment(id, segment);
 
     return NextResponse.json({ skipped: false, segment });
   } catch (error) {

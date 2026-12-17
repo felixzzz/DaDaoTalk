@@ -7,6 +7,7 @@ import {
   sessions,
   transcriptSegments,
 } from "@/db/schema";
+import { emitSessionStatus } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
@@ -138,6 +139,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    emitSessionStatus(id, {
+      status: updated.status,
+      direction: updated.direction,
+      title: updated.title,
+      endedAt: updated.endedAt,
+    });
+
     return NextResponse.json({ session: updated });
   } catch (error) {
     console.error("PATCH /api/sessions/[id] error:", error);
@@ -169,6 +177,11 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
         { status: 404 }
       );
     }
+
+    emitSessionStatus(id, {
+      status: "ended",
+      deleted: true,
+    });
 
     return NextResponse.json({ ok: true, id: deleted.id });
   } catch (error) {
