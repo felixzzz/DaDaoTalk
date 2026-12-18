@@ -23,6 +23,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Tablet,
   Trash2,
   Video,
   X,
@@ -776,6 +777,15 @@ export default function DashboardPage() {
                   >
                     <Monitor className="h-3.5 w-3.5 text-zinc-400" />
                     Proyektor
+                  </Link>
+                  <Link
+                    href={`/companion/${session.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 cursor-pointer"
+                  >
+                    <Tablet className="h-3.5 w-3.5 text-zinc-400" />
+                    Companion
                   </Link>
                   <Link
                     href={`/session/${session.id}/minutes`}

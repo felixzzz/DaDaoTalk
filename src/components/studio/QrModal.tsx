@@ -8,20 +8,36 @@ export interface QrModalProps {
   open: boolean;
   roomCode: string;
   onClose: () => void;
+  path?: string;
+  heading?: string;
+  description?: string;
 }
 
-export function QrModal({ open, roomCode, onClose }: QrModalProps) {
+export function QrModal({
+  open,
+  roomCode,
+  onClose,
+  path,
+  heading,
+  description,
+}: QrModalProps) {
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
 
+  const targetPath = path ?? `/room/${roomCode}`;
+  const modalHeading = heading ?? "QR Peserta Mobile";
+  const modalDescription =
+    description ??
+    "Peserta dapat memindai kode QR ini untuk mengikuti terjemahan langsung di ponsel mereka tanpa login.";
+
   const roomUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/room/${roomCode}`
-      : `/room/${roomCode}`;
+      ? `${window.location.origin}${targetPath}`
+      : targetPath;
 
   useEffect(() => {
-    if (!open || !roomCode || typeof window === "undefined") return;
-    const url = `${window.location.origin}/room/${roomCode}`;
+    if (!open || (!roomCode && !path) || typeof window === "undefined") return;
+    const url = `${window.location.origin}${targetPath}`;
     QRCode.toDataURL(url, {
       width: 280,
       margin: 2,
@@ -29,7 +45,7 @@ export function QrModal({ open, roomCode, onClose }: QrModalProps) {
     })
       .then((dataUrl) => setQrDataUrl(dataUrl))
       .catch(() => {});
-  }, [open, roomCode]);
+  }, [open, roomCode, path, targetPath]);
 
   useEffect(() => {
     if (!open) return;
@@ -59,7 +75,7 @@ export function QrModal({ open, roomCode, onClose }: QrModalProps) {
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="QR Peserta Mobile"
+      aria-label={modalHeading}
     >
       <div
         className="w-full max-w-sm space-y-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl"
@@ -67,11 +83,13 @@ export function QrModal({ open, roomCode, onClose }: QrModalProps) {
       >
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-zh text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-              手機掃碼加入 · Akses Peserta
-            </p>
+            {!heading && (
+              <p className="font-zh text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                手機掃碼加入 · Akses Peserta
+              </p>
+            )}
             <h3 className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-              QR Peserta Mobile
+              {modalHeading}
             </h3>
           </div>
           <button
@@ -85,8 +103,7 @@ export function QrModal({ open, roomCode, onClose }: QrModalProps) {
         </div>
 
         <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-          Peserta dapat memindai kode QR ini untuk mengikuti terjemahan langsung
-          di ponsel mereka tanpa login.
+          {modalDescription}
         </p>
 
         <div className="flex flex-col items-center justify-center py-2">

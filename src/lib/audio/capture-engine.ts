@@ -341,6 +341,12 @@ export class AudioCaptureEngine {
     return this.running;
   }
 
+  public getActiveStreams(): MediaStream[] {
+    return [this.micStream, this.tabStream].filter(
+      (s): s is MediaStream => s !== null
+    );
+  }
+
   public getRmsThreshold(): number {
     return this.vad.getRmsThreshold();
   }

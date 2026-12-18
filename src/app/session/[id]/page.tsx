@@ -19,26 +19,15 @@ import {
   PlayCircle,
   QrCode,
   StopCircle,
+  Tablet,
   X,
 } from "lucide-react";
 import type {
-  AudioChannelHint,
   SessionStatus,
   TranslationDirection,
 } from "@/db/schema";
-import {
-  AudioCaptureEngine,
-  type AudioChunkMeta,
-  type AudioLevels,
-  type AudioSourceMode,
-} from "@/lib/audio/capture-engine";
-import {
-  RealtimeSttSession,
-  type RealtimeConnectionStatus,
-} from "@/lib/audio/realtime-stt-session";
-import { TranscriptCoalescer } from "@/lib/audio/transcript-coalescer";
-import { blobToBase64 } from "@/lib/audio/wav-encoder";
-import type { ElevenLabsRealtimeModel } from "@/lib/stt/elevenlabs-realtime";
+import type { PublicSettings } from "@/lib/public-settings";
+import { useLiveCapture } from "@/hooks/useLiveCapture";
 import {
   mergeSegments,
   useSessionStream,
@@ -48,6 +37,7 @@ import {
 } from "@/hooks/useSessionStream";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { AudioControlPanel } from "@/components/studio/AudioControlPanel";
+import { RecordingsPanel } from "@/components/studio/RecordingsPanel";
 import { TranscriptFeed } from "@/components/studio/TranscriptFeed";
 import { QrModal } from "@/components/studio/QrModal";
 import { ModeBadge, StatusBadge } from "@/components/StatusBadge";
@@ -55,55 +45,6 @@ import {
   formatSttSummary,
   formatTranslationSummary,
 } from "@/lib/settings-display";
-
-interface PublicSettings {
-  aiProvider: "gemini" | "openrouter" | "nvidia";
-  geminiModel: string;
-  openrouterModel: string;
-  nvidiaModel: string;
-  hasGeminiKey: boolean;
-  hasOpenrouterKey: boolean;
-  hasNvidiaKey: boolean;
-  sttProvider?:
-    | "ai_provider"
-    | "elevenlabs"
-    | "elevenlabs_wss"
-    | "google_chirp_http"
-    | "google_chirp_grpc"
-    | "groq_whisper"
-    | "gemini_live";
-  elevenlabsModel?: string;
-  elevenlabsRealtimeModel?: ElevenLabsRealtimeModel;
-  elevenlabsUseKeyterms?: boolean;
-  hasElevenlabsKey?: boolean;
-  googleCloudModel?: string;
-  googleCloudLocation?: string;
-  hasGoogleCredentials?: boolean;
-  googleChirpGrpcProxyUrl?: string;
-  googleChirpUsePhraseSet?: boolean;
-  groqModel?: string;
-  hasGroqKey?: boolean;
-  geminiLiveModel?: string;
-  sttAutoSleepEnabled?: boolean;
-  sttAutoSleepSecs?: number;
-  vadSilenceMs: number;
-  vadMaxChunkMs: number;
-  vadRmsThreshold?: number;
-}
-
-type StudioQueueItem =
-  | { kind: "audio"; blob: Blob; audioChannel: AudioChannelHint }
-  | {
-      kind: "stt";
-      text: string;
-      languageCode?: string;
-      speakerHint?: string;
-      audioChannel: AudioChannelHint;
-      sttSource: string;
-    };
-
-const MAX_PENDING_CHUNKS = 5;
-const DEFAULT_VAD_RMS_THRESHOLD = 0.015;
 
 export default function OperatorStudioPage() {
   const params = useParams<{ id: string }>();
@@ -115,34 +56,7 @@ export default function OperatorStudioPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Audio capture state
-  const [sourceMode, setSourceMode] = useState<AudioSourceMode>("mic");
-  const [micDevices, setMicDevices] = useState<MediaDeviceInfo[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
-  const [isRecording, setIsRecording] = useState(false);
-  const [levels, setLevels] = useState<AudioLevels>({
-    mic: 0,
-    tab: 0,
-    mixed: 0,
-  });
-  const [vadRmsThreshold, setVadRmsThreshold] = useState<number>(
-    DEFAULT_VAD_RMS_THRESHOLD
-  );
-  const [audioError, setAudioError] = useState<string | null>(null);
-  const [queueCount, setQueueCount] = useState(0);
-  const [droppedChunksCount, setDroppedChunksCount] = useState(0);
-  const [isProcessingAI, setIsProcessingAI] = useState(false);
-  const [streamingStatus, setStreamingStatus] =
-    useState<RealtimeConnectionStatus>("idle");
-  const [partialTranscript, setPartialTranscript] = useState("");
-  const [partialLang, setPartialLang] = useState<string | undefined>(undefined);
-  const [sttFallbackNotice, setSttFallbackNotice] = useState<string | null>(
-    null
-  );
-
-  // Translation controls
-  const [direction, setDirection] = useState<TranslationDirection>("auto");
-  const [showPinyin, setShowPinyin] = useState(true);
+  // Translation notes & quick text test
   const [contextNotes, setContextNotes] = useState("");
   const [savingContext, setSavingContext] = useState(false);
   const [contextSaved, setContextSaved] = useState(false);
@@ -152,7 +66,9 @@ export default function OperatorStudioPage() {
   const [testingText, setTestingText] = useState(false);
 
   // QR modal, room code copy & feed auto-scroll
-  const [qrOpen, setQrOpen] = useState(false);
+  const [qrModalMode, setQrModalMode] = useState<
+    "participant" | "companion" | null
+  >(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -161,17 +77,9 @@ export default function OperatorStudioPage() {
   const [titleDraft, setTitleDraft] = useState("");
   const [savingTitle, setSavingTitle] = useState(false);
 
-  // Refs for audio engine & sequential chunk queue
-  const engineRef = useRef<AudioCaptureEngine | null>(null);
-  const realtimeSessionRef = useRef<RealtimeSttSession | null>(null);
-  const coalescerRef = useRef<TranscriptCoalescer | null>(null);
-  const chunkQueueRef = useRef<StudioQueueItem[]>([]);
-  const processingQueueRef = useRef(false);
-  const directionRef = useRef<TranslationDirection>("auto");
-  const showPinyinRef = useRef(true);
-
-  // Keep screen awake while operator is actively recording
-  useWakeLock(isRecording);
+  const captureSetDirectionRef = useRef<(d: TranslationDirection) => void>(
+    () => {}
+  );
 
   const handleStatusUpdate = useCallback((patch: SessionStatusUpdate) => {
     setSession((prev) => {
@@ -190,8 +98,7 @@ export default function OperatorStudioPage() {
       };
     });
     if (patch.direction) {
-      setDirection(patch.direction);
-      directionRef.current = patch.direction;
+      captureSetDirectionRef.current(patch.direction);
     }
     if (patch.contextNotes !== undefined) {
       setContextNotes(patch.contextNotes);
@@ -205,37 +112,27 @@ export default function OperatorStudioPage() {
     onStatusUpdate: handleStatusUpdate,
   });
 
-  useEffect(() => {
-    directionRef.current = direction;
-  }, [direction]);
+  const handleCaptureSegment = useCallback(
+    (segment: SegmentData) => {
+      setSegments((prev) => mergeSegments(prev, [segment]));
+    },
+    [setSegments]
+  );
+
+  const capture = useLiveCapture({
+    sessionId,
+    settings,
+    initialDirection: session?.direction ?? "auto",
+    defaultSourceMode: session?.mode === "meeting" ? "mixed" : "mic",
+    onSegment: handleCaptureSegment,
+  });
 
   useEffect(() => {
-    showPinyinRef.current = showPinyin;
-  }, [showPinyin]);
+    captureSetDirectionRef.current = capture.setDirection;
+  }, [capture.setDirection]);
 
-  // Enumerate microphone devices
-  const refreshDevices = useCallback(async () => {
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices?.enumerateDevices
-    ) {
-      return;
-    }
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const audioInputs = devices.filter((d) => d.kind === "audioinput");
-      setMicDevices(audioInputs);
-      if (audioInputs.length > 0 && !selectedDeviceId) {
-        setSelectedDeviceId(audioInputs[0].deviceId);
-      }
-    } catch {
-      // Ignore permission error before mic is requested
-    }
-  }, [selectedDeviceId]);
-
-  useEffect(() => {
-    void refreshDevices();
-  }, [refreshDevices]);
+  // Keep screen awake while operator is actively recording
+  useWakeLock(capture.isRecording);
 
   // Initial data fetch: session + settings
   useEffect(() => {
@@ -262,10 +159,7 @@ export default function OperatorStudioPage() {
         if (!active) return;
         const s: SessionData = sessionRes.session;
         setSession(s);
-        setDirection(s.direction);
-        directionRef.current = s.direction;
         setContextNotes(s.contextNotes ?? "");
-        setSourceMode(s.mode === "meeting" ? "mixed" : "mic");
 
         const loadedSegments: SegmentData[] = Array.isArray(sessionRes.segments)
           ? sessionRes.segments
@@ -274,11 +168,6 @@ export default function OperatorStudioPage() {
 
         if (settingsRes) {
           setSettings(settingsRes);
-          setVadRmsThreshold(
-            typeof settingsRes.vadRmsThreshold === "number"
-              ? settingsRes.vadRmsThreshold
-              : DEFAULT_VAD_RMS_THRESHOLD
-          );
         }
         setLoading(false);
       })
@@ -295,292 +184,8 @@ export default function OperatorStudioPage() {
     };
   }, [sessionId]);
 
-  // Cleanup audio capture engine & realtime session on unmount
-  useEffect(() => {
-    return () => {
-      if (coalescerRef.current) {
-        coalescerRef.current.clear();
-        coalescerRef.current = null;
-      }
-      if (realtimeSessionRef.current) {
-        void realtimeSessionRef.current.stop();
-        realtimeSessionRef.current = null;
-      }
-      if (engineRef.current) {
-        void engineRef.current.stop();
-        engineRef.current = null;
-      }
-    };
-  }, []);
-
-  // Process audio chunks & committed STT transcripts sequentially so speech order is preserved
-  const drainChunkQueue = useCallback(async () => {
-    if (processingQueueRef.current) return;
-    processingQueueRef.current = true;
-    setIsProcessingAI(true);
-
-    try {
-      while (chunkQueueRef.current.length > 0) {
-        const item = chunkQueueRef.current.shift();
-        setQueueCount(chunkQueueRef.current.length);
-        if (!item) continue;
-
-        try {
-          const payload: Record<string, unknown> = {
-            direction: directionRef.current,
-            audioChannel: item.audioChannel,
-            includePinyin: showPinyinRef.current,
-          };
-
-          if (item.kind === "audio") {
-            const audioBase64 = await blobToBase64(item.blob);
-            payload.audioBase64 = audioBase64;
-            payload.mimeType = item.blob.type || "audio/wav";
-          } else {
-            payload.sttTranscript = item.text;
-            if (item.languageCode) payload.sttDetectedLang = item.languageCode;
-            if (item.speakerHint) payload.sttSpeakerHint = item.speakerHint;
-            payload.sttSource = item.sttSource;
-          }
-
-          const res = await fetch(
-            `/api/sessions/${encodeURIComponent(sessionId)}/audio`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            }
-          );
-
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            setAudioError(
-              data.error || "Gagal memproses terjemahan audio AI."
-            );
-            continue;
-          }
-
-          if (!data.skipped && data.segment) {
-            setSegments((prev) => mergeSegments(prev, [data.segment]));
-          }
-        } catch (err: unknown) {
-          setAudioError(
-            err instanceof Error
-              ? err.message
-              : "Terjadi kesalahan jaringan saat mengirim audio."
-          );
-        }
-      }
-    } finally {
-      processingQueueRef.current = false;
-      setIsProcessingAI(false);
-      setQueueCount(chunkQueueRef.current.length);
-    }
-  }, [sessionId, setSegments]);
-
-  const handleVadThresholdChange = useCallback((rmsThreshold: number) => {
-    setVadRmsThreshold(rmsThreshold);
-    engineRef.current?.updateVadConfig({ rmsThreshold });
-    realtimeSessionRef.current?.updateVadThreshold(rmsThreshold);
-  }, []);
-
-  const enqueueItem = useCallback(
-    (item: StudioQueueItem) => {
-      while (chunkQueueRef.current.length >= MAX_PENDING_CHUNKS) {
-        chunkQueueRef.current.shift();
-        setDroppedChunksCount((count) => count + 1);
-      }
-      chunkQueueRef.current.push(item);
-      setQueueCount(chunkQueueRef.current.length);
-      void drainChunkQueue();
-    },
-    [drainChunkQueue]
-  );
-
-  const startHttpChunkCapture = useCallback(async () => {
-    const engine = new AudioCaptureEngine({
-      sourceMode,
-      micDeviceId: selectedDeviceId || undefined,
-      vadSilenceMs: settings?.vadSilenceMs ?? 900,
-      vadMaxChunkMs: settings?.vadMaxChunkMs ?? 7000,
-      rmsThreshold: vadRmsThreshold,
-      onChunk: (blob: Blob, meta: AudioChunkMeta) => {
-        enqueueItem({
-          kind: "audio",
-          blob,
-          audioChannel: meta.audioChannel,
-        });
-      },
-      onLevel: (lvl: AudioLevels) => {
-        setLevels(lvl);
-      },
-      onError: (msg: string) => {
-        setAudioError(msg);
-        setIsRecording(false);
-      },
-    });
-
-    engineRef.current = engine;
-    await engine.start();
-    setIsRecording(true);
-    void refreshDevices();
-  }, [
-    enqueueItem,
-    refreshDevices,
-    selectedDeviceId,
-    settings?.vadMaxChunkMs,
-    settings?.vadSilenceMs,
-    sourceMode,
-    vadRmsThreshold,
-  ]);
-
-  const handleStartRecording = async () => {
-    setAudioError(null);
-    setSttFallbackNotice(null);
-    setDroppedChunksCount(0);
-    setPartialTranscript("");
-    setPartialLang(undefined);
-
-    try {
-      const mode = settings?.sttProvider ?? "ai_provider";
-      if (
-        mode === "elevenlabs_wss" ||
-        mode === "google_chirp_grpc" ||
-        mode === "gemini_live"
-      ) {
-        const coalescer = new TranscriptCoalescer({
-          minChars: 45,
-          minWords: 6,
-          maxWaitMs: 1200,
-          onFlush: (merged) => {
-            enqueueItem({
-              kind: "stt",
-              text: merged.text,
-              languageCode: merged.languageCode,
-              speakerHint: merged.speakerHint,
-              audioChannel: merged.audioChannel,
-              sttSource: merged.sttSource,
-            });
-          },
-        });
-        coalescerRef.current = coalescer;
-
-        const rt = new RealtimeSttSession({
-          transport: mode,
-          direction: directionRef.current,
-          elevenlabsModel: settings?.elevenlabsRealtimeModel,
-          useKeyterms: Boolean(settings?.elevenlabsUseKeyterms),
-          googleChirpGrpcProxyUrl: settings?.googleChirpGrpcProxyUrl,
-          googleChirpUsePhraseSet: settings?.googleChirpUsePhraseSet ?? true,
-          geminiLiveModel: settings?.geminiLiveModel,
-          autoSleepEnabled: settings?.sttAutoSleepEnabled ?? true,
-          autoSleepSecs: settings?.sttAutoSleepSecs ?? 8,
-          vadRmsThreshold,
-          onStatusChange: (st) => setStreamingStatus(st),
-          onPartial: (text, lang) => {
-            setPartialTranscript(text);
-            setPartialLang(lang);
-          },
-          onCommitted: (committed) => {
-            setPartialTranscript("");
-            coalescerRef.current?.push({
-              text: committed.text,
-              languageCode: committed.languageCode,
-              speakerHint: committed.speakerHint,
-              audioChannel: committed.audioChannel,
-              sttSource: committed.sttSource,
-            });
-          },
-          onError: (msg) => {
-            setAudioError(msg);
-          },
-          onFallbackNeeded: (reason) => {
-            setSttFallbackNotice(
-              `Streaming tidak tersedia (${reason}). Beralih otomatis ke mode HTTP Chunk.`
-            );
-            coalescerRef.current?.clear();
-            coalescerRef.current = null;
-            realtimeSessionRef.current = null;
-            setStreamingStatus("idle");
-            if (engineRef.current) {
-              void engineRef.current.stop().then(() => startHttpChunkCapture());
-              engineRef.current = null;
-            }
-          },
-        });
-
-        realtimeSessionRef.current = rt;
-
-        const engine = new AudioCaptureEngine({
-          sourceMode,
-          micDeviceId: selectedDeviceId || undefined,
-          rmsThreshold: vadRmsThreshold,
-          rawFrameMode: true,
-          onRawFrame: (frame, sampleRate, meta) => {
-            realtimeSessionRef.current?.feedFrame(frame, sampleRate, meta);
-          },
-          onChunk: () => {},
-          onLevel: (lvl: AudioLevels) => {
-            setLevels(lvl);
-          },
-          onError: (msg: string) => {
-            setAudioError(msg);
-            setIsRecording(false);
-          },
-        });
-
-        engineRef.current = engine;
-        await engine.start();
-        setIsRecording(true);
-        void refreshDevices();
-        await rt.start();
-        return;
-      }
-
-      await startHttpChunkCapture();
-    } catch (err: unknown) {
-      if (realtimeSessionRef.current) {
-        void realtimeSessionRef.current.stop();
-        realtimeSessionRef.current = null;
-      }
-      if (engineRef.current) {
-        void engineRef.current.stop();
-        engineRef.current = null;
-      }
-      setStreamingStatus("idle");
-      setIsRecording(false);
-      setAudioError(
-        err instanceof Error
-          ? err.message
-          : "Gagal memulai perekaman audio. Periksa izin mikrofon atau tab."
-      );
-    }
-  };
-
-  const handleStopRecording = () => {
-    if (coalescerRef.current) {
-      coalescerRef.current.flush();
-      coalescerRef.current = null;
-    }
-    if (realtimeSessionRef.current) {
-      void realtimeSessionRef.current.stop();
-      realtimeSessionRef.current = null;
-    }
-    if (engineRef.current) {
-      void engineRef.current.stop();
-      engineRef.current = null;
-    }
-    setStreamingStatus("idle");
-    setPartialTranscript("");
-    setPartialLang(undefined);
-    setIsRecording(false);
-    setLevels({ mic: 0, tab: 0, mixed: 0 });
-  };
-
   const handleDirectionChange = async (nextDir: TranslationDirection) => {
-    setDirection(nextDir);
-    directionRef.current = nextDir;
-    realtimeSessionRef.current?.updateDirection(nextDir);
+    capture.setDirection(nextDir);
     try {
       const res = await fetch(
         `/api/sessions/${encodeURIComponent(sessionId)}`,
@@ -626,8 +231,8 @@ export default function OperatorStudioPage() {
     if (!session) return;
     const nextStatus: SessionStatus =
       session.status === "live" ? "ended" : "live";
-    if (nextStatus === "ended" && isRecording) {
-      handleStopRecording();
+    if (nextStatus === "ended" && capture.isRecording) {
+      capture.stop();
     }
     try {
       const res = await fetch(
@@ -652,7 +257,7 @@ export default function OperatorStudioPage() {
     const trimmed = manualText.trim();
     if (!trimmed || testingText) return;
     setTestingText(true);
-    setAudioError(null);
+    capture.setAudioError(null);
 
     try {
       const res = await fetch(
@@ -662,13 +267,13 @@ export default function OperatorStudioPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             manualText: trimmed,
-            direction: directionRef.current,
+            direction: capture.direction,
           }),
         }
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setAudioError(data.error || "Gagal menerjemahkan teks uji.");
+        capture.setAudioError(data.error || "Gagal menerjemahkan teks uji.");
         return;
       }
       if (!data.skipped && data.segment) {
@@ -676,7 +281,7 @@ export default function OperatorStudioPage() {
       }
       setManualText("");
     } catch (err: unknown) {
-      setAudioError(
+      capture.setAudioError(
         err instanceof Error ? err.message : "Gagal menghubungi server AI."
       );
     } finally {
@@ -949,12 +554,31 @@ export default function OperatorStudioPage() {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setQrOpen(true)}
+            onClick={() => setQrModalMode("participant")}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 cursor-pointer"
           >
             <QrCode className="h-3.5 w-3.5 text-zinc-400" />
             QR Peserta
           </button>
+
+          <button
+            type="button"
+            onClick={() => setQrModalMode("companion")}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 cursor-pointer"
+          >
+            <QrCode className="h-3.5 w-3.5 text-[#c96a22] dark:text-[#e08238]" />
+            QR Companion
+          </button>
+
+          <a
+            href={`/companion/${session.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 cursor-pointer"
+          >
+            <Tablet className="h-3.5 w-3.5 text-[#c96a22] dark:text-[#e08238]" />
+            Companion
+          </a>
 
           <a
             href={`/projector/${session.id}`}
@@ -1026,15 +650,15 @@ export default function OperatorStudioPage() {
       )}
 
       {/* Non-blocking gRPC fallback notice */}
-      {sttFallbackNotice && (
+      {capture.sttFallbackNotice && (
         <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 sm:text-sm">
           <div className="flex items-start gap-2">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#c96a22] dark:text-[#e08238]" />
-            <span>{sttFallbackNotice}</span>
+            <span>{capture.sttFallbackNotice}</span>
           </div>
           <button
             type="button"
-            onClick={() => setSttFallbackNotice(null)}
+            onClick={capture.dismissFallbackNotice}
             className="text-[#c96a22] hover:opacity-75 cursor-pointer"
             aria-label="Tutup pemberitahuan fallback"
           >
@@ -1044,15 +668,15 @@ export default function OperatorStudioPage() {
       )}
 
       {/* Error banner */}
-      {audioError && (
+      {capture.audioError && (
         <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs text-rose-800 dark:text-rose-200 sm:text-sm">
           <div className="flex items-start gap-2">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-            <span>{audioError}</span>
+            <span>{capture.audioError}</span>
           </div>
           <button
             type="button"
-            onClick={() => setAudioError(null)}
+            onClick={() => capture.setAudioError(null)}
             className="text-rose-500 hover:text-rose-700 dark:hover:text-rose-300 cursor-pointer"
             aria-label="Tutup pesan galat"
           >
@@ -1064,27 +688,27 @@ export default function OperatorStudioPage() {
       {/* Main 2-Column Studio Grid */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
         <AudioControlPanel
-          sourceMode={sourceMode}
-          onSourceModeChange={setSourceMode}
-          micDevices={micDevices}
-          selectedDeviceId={selectedDeviceId}
-          onSelectDevice={setSelectedDeviceId}
-          onRefreshDevices={() => void refreshDevices()}
-          isRecording={isRecording}
-          streamingStatus={streamingStatus}
-          onStartRecording={() => void handleStartRecording()}
-          onStopRecording={handleStopRecording}
-          levels={levels}
-          vadRmsThreshold={vadRmsThreshold}
-          onVadThresholdChange={handleVadThresholdChange}
-          isProcessingAI={isProcessingAI}
-          queueCount={queueCount}
-          droppedChunksCount={droppedChunksCount}
-          onDismissDroppedWarning={() => setDroppedChunksCount(0)}
-          direction={direction}
+          sourceMode={capture.sourceMode}
+          onSourceModeChange={capture.setSourceMode}
+          micDevices={capture.micDevices}
+          selectedDeviceId={capture.selectedDeviceId}
+          onSelectDevice={capture.setSelectedDeviceId}
+          onRefreshDevices={() => void capture.refreshDevices()}
+          isRecording={capture.isRecording}
+          streamingStatus={capture.streamingStatus}
+          onStartRecording={() => void capture.start()}
+          onStopRecording={capture.stop}
+          levels={capture.levels}
+          vadRmsThreshold={capture.vadRmsThreshold}
+          onVadThresholdChange={capture.setVadThreshold}
+          isProcessingAI={capture.isProcessingAI}
+          queueCount={capture.queueCount}
+          droppedChunksCount={capture.droppedChunksCount}
+          onDismissDroppedWarning={capture.resetDroppedChunks}
+          direction={capture.direction}
           onDirectionChange={(dir) => void handleDirectionChange(dir)}
-          showPinyin={showPinyin}
-          onTogglePinyin={() => setShowPinyin((v) => !v)}
+          showPinyin={capture.showPinyin}
+          onTogglePinyin={() => capture.setShowPinyin((v) => !v)}
           contextNotes={contextNotes}
           onContextNotesChange={setContextNotes}
           onSaveContext={() => void handleSaveContext()}
@@ -1097,23 +721,24 @@ export default function OperatorStudioPage() {
         />
 
         <div className="space-y-4 lg:col-span-8">
-          {isRecording &&
-            (partialTranscript || streamingStatus === "sleeping") && (
+          {capture.isRecording &&
+            (capture.partialTranscript ||
+              capture.streamingStatus === "sleeping") && (
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
                 <div className="mb-1 flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
                   <span className="font-semibold uppercase tracking-wider">
-                    {streamingStatus === "sleeping"
+                    {capture.streamingStatus === "sleeping"
                       ? "Auto-Sleep Aktif (0 kredit)"
                       : "Mendengarkan (Live STT)"}
                   </span>
-                  {partialLang && (
+                  {capture.partialLang && (
                     <span className="font-mono-code rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px]">
-                      {partialLang}
+                      {capture.partialLang}
                     </span>
                   )}
                 </div>
                 <p className="text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">
-                  {partialTranscript || (
+                  {capture.partialTranscript || (
                     <span className="text-zinc-400 dark:text-zinc-500">
                       Menunggu suara pembicara...
                     </span>
@@ -1124,20 +749,30 @@ export default function OperatorStudioPage() {
 
           <TranscriptFeed
             segments={segments}
-            showPinyin={showPinyin}
+            showPinyin={capture.showPinyin}
             sseConnected={sseConnected}
             autoScroll={autoScroll}
             onAutoScrollChange={setAutoScroll}
             onSaveEdit={handleSaveEdit}
             onDeleteSegment={handleDeleteSegment}
           />
+
+          <RecordingsPanel sessionId={session.id} />
         </div>
       </div>
 
       <QrModal
-        open={qrOpen}
+        open={qrModalMode !== null}
         roomCode={session.roomCode}
-        onClose={() => setQrOpen(false)}
+        onClose={() => setQrModalMode(null)}
+        {...(qrModalMode === "companion"
+          ? {
+              path: `/companion/${session.id}`,
+              heading: "QR Companion Mode",
+              description:
+                "Pindai QR ini dari tablet penerjemah di mimbar untuk membuka Companion Mode (memerlukan login PIN operator jika aktif).",
+            }
+          : {})}
       />
     </div>
   );

@@ -9,6 +9,7 @@ import {
   QrCode,
   Settings,
   Sparkles,
+  Tablet,
   Video,
 } from "lucide-react";
 
@@ -66,6 +67,13 @@ export default function GuidePage() {
         >
           <FileText className="h-4 w-4 text-zinc-400" />
           4. Notulensi &amp; Ekspor
+        </a>
+        <a
+          href="#companion"
+          className="flex items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs font-medium text-zinc-700 transition-colors hover:border-[var(--border-strong)] hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 cursor-pointer sm:col-span-2 lg:col-span-4"
+        >
+          <Tablet className="h-4 w-4 text-zinc-400" />
+          5. Companion Mode (Tablet) &amp; Rekaman Audio Sesi
         </a>
       </nav>
 
@@ -468,6 +476,100 @@ export default function GuidePage() {
                 </span>
               </li>
             </ul>
+          </div>
+        </section>
+
+        {/* Section 5: Companion Mode & Rekaman Audio Sesi */}
+        <section
+          id="companion"
+          className="scroll-mt-20 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--bg-subtle)] text-zinc-700 dark:text-zinc-300">
+              <Tablet className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+                5. Companion Mode (Tablet Penerjemah) &amp; Rekaman Audio Sesi
+              </h2>
+              <p className="font-zh text-xs text-zinc-400 dark:text-zinc-500">
+                平板譯者伴隨模式與議程錄音存檔
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5 space-y-4 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+            <p>
+              <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                Companion Mode
+              </strong>{" "}
+              dirancang untuk tablet (iPad/Android) penerjemah di mimbar dengan
+              tombol sentuh besar, *stopwatch* jeda/lanjut, serta tampilan dua
+              kolom{" "}
+              <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                Sumber (Live)
+              </strong>{" "}
+              dan{" "}
+              <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                Saran Terjemahan
+              </strong>
+              . Buka langsung dari kartu sesi di Dashboard atau pindai{" "}
+              <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                QR Companion
+              </strong>{" "}
+              di Studio Operator.
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4">
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Mode Tangkap vs Ikuti Operator
+                </h3>
+                <ul className="mt-2 list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  <li>
+                    <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                      Tangkap di Tablet
+                    </strong>{" "}
+                    — tablet menangkap suara mic, melakukan transkrip &amp;
+                    terjemahan langsung, dan dapat merekam audio secara bersamaan.
+                  </li>
+                  <li>
+                    <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                      Ikuti Operator
+                    </strong>{" "}
+                    — tablet cukup memantau hasil transkrip &amp; terjemahan
+                    operator secara *real-time* (hemat baterai &amp; tidak
+                    menggandakan pemrosesan AI), tetap mendukung rekaman audio
+                    lokal bila diaktifkan.
+                  </li>
+                </ul>
+              </div>
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-4">
+                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  Rekaman Audio Sesi
+                </h3>
+                <p className="mt-2 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  Aktifkan toggle{" "}
+                  <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                    Rekam audio
+                  </strong>{" "}
+                  sebelum menekan{" "}
+                  <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                    Mulai
+                  </strong>
+                  . Audio diunggah bertahap ke server (
+                  <code className="font-mono-code rounded bg-[var(--bg-subtle)] px-1 py-0.5 text-[11px] text-zinc-800 dark:text-zinc-200">
+                    RECORDINGS_DIR
+                  </code>
+                  ) dan dapat diunduh langsung di layar ringkasan atau diputar
+                  kembali di Studio Operator. Gunakan tombol{" "}
+                  <strong className="font-medium text-zinc-900 dark:text-zinc-200">
+                    Unduh Rekaman
+                  </strong>{" "}
+                  bila menjalankan aplikasi di hosting *serverless* dengan disk
+                  sementara.
+                </p>
+              </div>
+            </div>
           </div>
         </section>
 

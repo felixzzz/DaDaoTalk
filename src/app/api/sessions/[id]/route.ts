@@ -10,6 +10,7 @@ import {
 import { invalidateSessionCache } from "@/lib/cache";
 import { buildMinutesMarkdown } from "@/lib/export/markdown";
 import { emitSessionStatus } from "@/lib/realtime";
+import { deleteSessionRecordings } from "@/lib/recordings/store";
 
 export const dynamic = "force-dynamic";
 
@@ -242,6 +243,12 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       status: "ended",
       deleted: true,
     });
+
+    try {
+      await deleteSessionRecordings(id);
+    } catch (err) {
+      console.warn("Gagal menghapus file rekaman sesi:", err);
+    }
 
     return NextResponse.json({ ok: true, id: deleted.id });
   } catch (error) {

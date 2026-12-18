@@ -24,6 +24,11 @@ Penerjemah otomatis umum sering kali keliru menangkap istilah khusus maupun kont
   - **Mode Gabungan (Mic + Meeting)** dengan mixer `AudioContext`, VU meter *live*, dan *Voice Activity Detection* (VAD) otomatis.
 - **Layar Proyektor Mimbar (`/projector/[id]`)**
   - Tampilan *fullscreen* kontras tinggi (mode Gelap/Terang), ukuran font `A-` / `A+`, fokus 2–3 kalimat terbaru, dan badge QR opsional.
+- **Companion Mode (Tablet Penerjemah) (`/companion/[id]`)**
+  - Tampilan *split-screen* ramah sentuh khusus tablet (iPad/Android) untuk penerjemah di mimbar: panel **Sumber (Live)** di kiri dan **Saran Terjemahan** hero + riwayat 6 segmen terakhir di kanan, lengkap dengan *stopwatch*, pengaturan ukuran font (`A-` / `A+`), serta pengalih mode **Tangkap di Tablet** (tablet menangkap mic dan menerjemahkan) atau **Ikuti Operator** (tablet hanya memantau *stream* operator, dengan opsi rekam audio lokal).
+- **Rekaman Audio Sesi**
+  - Dukungan perekaman audio sesi langsung dari Companion Mode (menggunakan `MediaRecorder` + pengunggahan *chunk* bertahap ke server) dengan pemutar, pengunduhan lokal/server, dan pengelolaan rekaman di Operator Studio.
+  - Lokasi penyimpanan dapat diatur melalui variabel `RECORDINGS_DIR` (default `.data/recordings`). **Catatan hosting:** penyimpanan berbasis disk lokal tidak bersifat persisten pada lingkungan *serverless* atau *ephemeral* seperti Vercel; gunakan penyimpanan persisten (VPS/Docker volume) atau fitur unduh lokal untuk menyimpan arsip rekaman secara permanen.
 - **Ruang Peserta via QR Code (`/room/[code]`)**
   - Peserta cukup scan QR dari HP untuk membaca subtitle live dengan pilihan tampilan **Dwibahasa**, **Indonesia saja**, atau **繁體中文 saja**.
 - **Satu Kamus Istilah Global (`/glossary`)**

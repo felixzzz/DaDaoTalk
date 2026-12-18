@@ -7,6 +7,8 @@ import {
 
 const PUBLIC_SESSION_GET_RE = /^\/api\/sessions\/[^/]+$/;
 const PUBLIC_SESSION_STREAM_RE = /^\/api\/sessions\/[^/]+\/stream$/;
+const PROTECTED_SESSION_RECORDINGS_RE =
+  /^\/api\/sessions\/[^/]+\/recordings(\/.*)?$/;
 
 function isAlwaysAllowedPath(pathname: string, method: string): boolean {
   if (
@@ -42,6 +44,8 @@ function isProtectedOperatorPage(pathname: string): boolean {
     pathname === "/" ||
     pathname === "/session" ||
     pathname.startsWith("/session/") ||
+    pathname === "/companion" ||
+    pathname.startsWith("/companion/") ||
     pathname === "/video" ||
     pathname.startsWith("/video/") ||
     pathname === "/glossary" ||
@@ -57,6 +61,9 @@ function isProtectedOperatorPage(pathname: string): boolean {
 
 function isProtectedApiRoute(pathname: string, method: string): boolean {
   if (!pathname.startsWith("/api/")) return false;
+  if (PROTECTED_SESSION_RECORDINGS_RE.test(pathname)) {
+    return true;
+  }
   if (pathname === "/api/settings" || pathname.startsWith("/api/settings/")) {
     return true;
   }
