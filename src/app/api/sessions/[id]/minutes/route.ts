@@ -266,6 +266,7 @@ export async function POST(_request: NextRequest, context: RouteContext) {
         textId: seg.textId,
         textZhTw: seg.textZhTw,
         pinyin: seg.pinyin,
+        speakerLabel: seg.speakerLabel,
         createdAt: seg.createdAt.toISOString(),
       })),
       glossary: activeGlossary,
@@ -289,6 +290,7 @@ export async function POST(_request: NextRequest, context: RouteContext) {
         textId: seg.textId,
         textZhTw: seg.textZhTw,
         pinyin: seg.pinyin,
+        speakerLabel: seg.speakerLabel,
         createdAt: seg.createdAt,
       })),
     });
@@ -406,6 +408,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         textId: seg.textId,
         textZhTw: seg.textZhTw,
         pinyin: seg.pinyin,
+        speakerLabel: seg.speakerLabel,
         createdAt: seg.createdAt,
       })),
     });

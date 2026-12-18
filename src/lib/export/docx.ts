@@ -398,25 +398,29 @@ export async function buildMinutesDocxBuffer(
           new TableRow({
             tableHeader: true,
             children: [
-              makeHeaderCell("#", 7),
-              makeHeaderCell("Waktu", 13),
-              makeHeaderCell("Bahasa Indonesia", 40),
-              makeHeaderCell("繁體中文 & Pinyin", 40),
+              makeHeaderCell("#", 6),
+              makeHeaderCell("Waktu", 11),
+              makeHeaderCell("Pembicara", 15),
+              makeHeaderCell("Bahasa Indonesia", 34),
+              makeHeaderCell("繁體中文 & Pinyin", 34),
             ],
           }),
           ...data.segments.map(
             (seg) =>
               new TableRow({
                 children: [
-                  makeTextCell(String(seg.seq), 7, {
+                  makeTextCell(String(seg.seq), 6, {
                     align: AlignmentType.CENTER,
                     muted: true,
                   }),
-                  makeTextCell(formatTimeOnly(seg.createdAt), 13, {
+                  makeTextCell(formatTimeOnly(seg.createdAt), 11, {
                     muted: true,
                   }),
-                  makeTextCell(seg.textId, 40),
-                  makeTextCell(seg.textZhTw, 40, { subText: seg.pinyin }),
+                  makeTextCell(seg.speakerLabel?.trim() || "-", 15, {
+                    muted: true,
+                  }),
+                  makeTextCell(seg.textId, 34),
+                  makeTextCell(seg.textZhTw, 34, { subText: seg.pinyin }),
                 ],
               })
           ),

@@ -88,6 +88,14 @@ export async function GET(request: NextRequest, context: RouteContext) {
             }
             break;
           }
+          case "speakers": {
+            sendEvent("speakers", event.data);
+            break;
+          }
+          case "speaker_renamed": {
+            sendEvent("speaker_renamed", event.data);
+            break;
+          }
         }
       };
 
@@ -131,6 +139,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
         direction: initialSession.direction,
         title: initialSession.title,
         endedAt: initialSession.endedAt,
+      });
+      sendEvent("speakers", {
+        speakers: initialSession.speakers ?? [],
       });
 
       // Perform one-time DB catch-up for segments with seq > lastSeq

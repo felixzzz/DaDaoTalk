@@ -6,6 +6,7 @@ export interface MinutesExportSegment {
   textId: string;
   textZhTw: string;
   pinyin?: string;
+  speakerLabel?: string;
   createdAt: string | Date;
 }
 
@@ -134,14 +135,15 @@ export function buildMinutesMarkdown(data: MinutesExportData): string {
   if (data.segments.length === 0) {
     lines.push(`_Belum ada segmen transkrip._`);
   } else {
-    lines.push(`| # | Waktu | Bahasa Indonesia | 繁體中文 |`);
-    lines.push(`| --- | --- | --- | --- |`);
+    lines.push(`| # | Waktu | Pembicara | Bahasa Indonesia | 繁體中文 |`);
+    lines.push(`| --- | --- | --- | --- | --- |`);
     for (const seg of data.segments) {
       const zhWithPinyin = seg.pinyin?.trim()
         ? `${escapeMdCell(seg.textZhTw)} _(${escapeMdCell(seg.pinyin)})_`
         : escapeMdCell(seg.textZhTw);
+      const speaker = escapeMdCell(seg.speakerLabel?.trim() || "-");
       lines.push(
-        `| ${seg.seq} | ${formatTimeOnly(seg.createdAt)} | ${escapeMdCell(seg.textId)} | ${zhWithPinyin} |`
+        `| ${seg.seq} | ${formatTimeOnly(seg.createdAt)} | ${speaker} | ${escapeMdCell(seg.textId)} | ${zhWithPinyin} |`
       );
     }
   }

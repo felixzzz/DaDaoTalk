@@ -13,9 +13,11 @@ import {
   Radio,
   Sun,
   Type,
+  Users,
   WifiOff,
   X,
 } from "lucide-react";
+import type { SpeakerProfile } from "@/db/schema";
 import {
   useSessionStream,
   type SegmentData,
@@ -23,6 +25,7 @@ import {
   type SessionStatusUpdate,
 } from "@/hooks/useSessionStream";
 import { useWakeLock } from "@/hooks/useWakeLock";
+import { getSpeakerColorById, getSpeakerColorClasses } from "@/lib/speakers";
 
 export default function ProjectorPage() {
   const params = useParams<{ id: string }>();
@@ -37,6 +40,8 @@ export default function ProjectorPage() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [fontStep, setFontStep] = useState<number>(2); // 0..5
   const [showPinyin, setShowPinyin] = useState<boolean>(true);
+  const [showSpeakers, setShowSpeakers] = useState<boolean>(true);
+  const [speakers, setSpeakers] = useState<SpeakerProfile[]>([]);
   const [showQr, setShowQr] = useState<boolean>(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -66,6 +71,7 @@ export default function ProjectorPage() {
     initialSegments,
     enabled: Boolean(sessionId && !loading && !error),
     onStatusUpdate: handleStatusUpdate,
+    onSpeakersUpdate: setSpeakers,
   });
 
   const toggleFullscreen = useCallback(async () => {
@@ -103,6 +109,8 @@ export default function ProjectorPage() {
         setFontStep((s) => Math.max(0, s - 1));
       } else if (e.key.toLowerCase() === "p") {
         setShowPinyin((v) => !v);
+      } else if (e.key.toLowerCase() === "s") {
+        setShowSpeakers((v) => !v);
       } else if (e.key.toLowerCase() === "t") {
         setTheme((t) => (t === "dark" ? "light" : "dark"));
       } else if (e.key.toLowerCase() === "q") {
@@ -149,6 +157,9 @@ export default function ProjectorPage() {
       .then((data) => {
         if (!active) return;
         setSession(data.session ?? null);
+        setSpeakers(
+          Array.isArray(data.session?.speakers) ? data.session.speakers : []
+        );
         const loaded: SegmentData[] = Array.isArray(data.segments)
           ? data.segments
           : [];
@@ -347,6 +358,12 @@ export default function ProjectorPage() {
             {visibleSegments.map((seg, idx) => {
               const isLatest = idx === visibleSegments.length - 1;
               const isOlder = idx < visibleSegments.length - 1;
+              const speakerLabel =
+                seg.speakerLabel?.trim() ||
+                speakers.find((s) => s.id === seg.speakerId)?.label ||
+                "";
+              const speakerColor = getSpeakerColorById(speakers, seg.speakerId);
+              const speakerStyle = getSpeakerColorClasses(speakerColor, isDark);
               return (
                 <div
                   key={seg.id}
@@ -360,6 +377,19 @@ export default function ProjectorPage() {
                         : "opacity-40 px-7 py-2"
                   }`}
                 >
+                  {showSpeakers && speakerLabel && (
+                    <div className="mb-2.5">
+                      <span
+                        className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs md:text-sm font-semibold border ${speakerStyle.pill}`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full ${speakerStyle.dot}`}
+                        />
+                        {speakerLabel}
+                      </span>
+                    </div>
+                  )}
+
                   {/* Traditional Chinese */}
                   {seg.textZhTw && (
                     <p
@@ -503,6 +533,21 @@ export default function ProjectorPage() {
           >
             <Type className="w-3.5 h-3.5" />
             <span>Pinyin</span>
+          </button>
+
+          {/* Toggle Speaker */}
+          <button
+            type="button"
+            onClick={() => setShowSpeakers((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+              showSpeakers
+                ? "bg-amber-600/15 text-amber-500 border border-amber-500/30"
+                : "hover:bg-zinc-500/15 opacity-75"
+            }`}
+            title="Tampilkan/Sembunyikan Pembicara (S)"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Pembicara</span>
           </button>
 
           {/* Toggle Theme */}

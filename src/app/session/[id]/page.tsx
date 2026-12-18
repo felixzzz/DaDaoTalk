@@ -7,8 +7,11 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowLeft,
+  Check,
+  Copy,
   ExternalLink,
   FileText,
+  Hash,
   Loader2,
   PlayCircle,
   QrCode,
@@ -33,6 +36,7 @@ import { useWakeLock } from "@/hooks/useWakeLock";
 import { AudioControlPanel } from "@/components/studio/AudioControlPanel";
 import { TranscriptFeed } from "@/components/studio/TranscriptFeed";
 import { QrModal } from "@/components/studio/QrModal";
+import { ModeBadge, StatusBadge } from "@/components/StatusBadge";
 
 interface PublicSettings {
   aiProvider: "gemini" | "openrouter" | "nvidia";
@@ -89,9 +93,10 @@ export default function OperatorStudioPage() {
   const [manualText, setManualText] = useState("");
   const [testingText, setTestingText] = useState(false);
 
-  // QR modal & feed auto-scroll
+  // QR modal, room code copy & feed auto-scroll
   const [qrOpen, setQrOpen] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   // Refs for audio engine & sequential chunk queue
   const engineRef = useRef<AudioCaptureEngine | null>(null);
@@ -475,6 +480,17 @@ export default function OperatorStudioPage() {
     }
   };
 
+  const handleCopyRoomCode = async () => {
+    if (!session?.roomCode || typeof navigator === "undefined") return;
+    try {
+      await navigator.clipboard.writeText(session.roomCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
   const missingApiKey =
     settings !== null &&
     ((settings.aiProvider === "gemini" && !settings.hasGeminiKey) ||
@@ -483,10 +499,12 @@ export default function OperatorStudioPage() {
 
   if (loading) {
     return (
-      <div className="min-h-[70vh] bg-[#fafafa] flex items-center justify-center p-8">
-        <div className="text-center space-y-3">
-          <Loader2 className="w-7 h-7 animate-spin text-amber-600 mx-auto" />
-          <p className="text-sm text-zinc-500">Memuat Operator Studio...</p>
+      <div className="flex min-h-[70vh] items-center justify-center p-8">
+        <div className="space-y-3 text-center">
+          <Loader2 className="mx-auto h-7 w-7 animate-spin text-[#c96a22]" />
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            Memuat Operator Studio...
+          </p>
         </div>
       </div>
     );
@@ -494,17 +512,19 @@ export default function OperatorStudioPage() {
 
   if (loadError || !session) {
     return (
-      <div className="min-h-[70vh] bg-[#fafafa] flex items-center justify-center px-4">
-        <div className="max-w-md w-full bg-white rounded-2xl border border-zinc-200/80 p-6 text-center space-y-4 shadow-xs">
-          <h1 className="text-lg font-semibold text-zinc-900">
+      <div className="flex min-h-[70vh] items-center justify-center px-4">
+        <div className="w-full max-w-md space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center">
+          <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">
             Sesi Tidak Ditemukan
           </h1>
-          <p className="text-sm text-zinc-500">{loadError}</p>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            {loadError}
+          </p>
           <Link
             href="/"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 text-white text-sm font-medium hover:bg-amber-700 transition"
+            className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="h-4 w-4" />
             Kembali ke Dashboard
           </Link>
         </div>
@@ -513,198 +533,194 @@ export default function OperatorStudioPage() {
   }
 
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] bg-[#fafafa]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
-        {/* Top Action Bar */}
-        <div className="bg-white rounded-xl border border-zinc-200/80 p-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <Link
-              href="/"
-              className="p-2 rounded-lg border border-zinc-200/80 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-50 shrink-0 transition"
-              title="Kembali ke Dashboard"
-              aria-label="Kembali ke Dashboard"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-base sm:text-lg font-semibold text-zinc-900 truncate tracking-tight">
-                  {session.title}
-                </h1>
-                {session.status === "live" ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    LIVE
-                  </span>
+    <div className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+      {/* Studio Command Bar */}
+      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 lg:flex-row lg:items-center">
+        <div className="flex min-w-0 items-start gap-3 sm:items-center">
+          <Link
+            href="/"
+            className="shrink-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2 text-zinc-500 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 cursor-pointer"
+            title="Kembali ke Dashboard"
+            aria-label="Kembali ke Dashboard"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-lg">
+                {session.title}
+              </h1>
+              <StatusBadge status={session.status} />
+              <ModeBadge mode={session.mode} />
+              <button
+                type="button"
+                onClick={() => void handleCopyRoomCode()}
+                title="Salin kode ruangan"
+                className="font-mono-code inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-medium text-zinc-700 transition-colors hover:border-[var(--border-strong)] dark:text-zinc-300 cursor-pointer"
+              >
+                <Hash className="h-3 w-3 text-zinc-400" />
+                <span>{session.roomCode}</span>
+                {copiedCode ? (
+                  <Check className="h-3 w-3 text-emerald-500" />
                 ) : (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-zinc-100 text-zinc-600 border border-zinc-200/80">
-                    SELESAI
-                  </span>
+                  <Copy className="h-3 w-3 text-zinc-400" />
                 )}
-                <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-zinc-100 text-zinc-600">
-                  {session.mode === "mimbar"
-                    ? "Mimbar / Ceramah"
-                    : "Meeting Online"}
-                </span>
-                <span className="font-mono text-[11px] px-2 py-0.5 rounded-md bg-zinc-50 text-zinc-700 border border-zinc-200/80">
-                  Kode: {session.roomCode}
-                </span>
-              </div>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                Operator Studio · Transkrip & Terjemahan Kontekstual ID ↔
-                繁體中文
-              </p>
+              </button>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setQrOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white text-zinc-700 hover:bg-zinc-50 border border-zinc-200/80 transition"
-            >
-              <QrCode className="w-3.5 h-3.5 text-zinc-500" />
-              QR Peserta
-            </button>
-
-            <a
-              href={`/projector/${session.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-white hover:bg-zinc-800 transition"
-            >
-              <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-              Layar Proyektor
-            </a>
-
-            <button
-              type="button"
-              onClick={() => void handleToggleSessionStatus()}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition ${
-                session.status === "live"
-                  ? "bg-white text-rose-600 border-rose-200/80 hover:bg-rose-50"
-                  : "bg-white text-emerald-700 border-emerald-200/80 hover:bg-emerald-50"
-              }`}
-            >
-              {session.status === "live" ? (
-                <>
-                  <StopCircle className="w-3.5 h-3.5" />
-                  Akhiri Sesi
-                </>
-              ) : (
-                <>
-                  <PlayCircle className="w-3.5 h-3.5" />
-                  Aktifkan Lagi
-                </>
-              )}
-            </button>
-
-            <Link
-              href={`/session/${session.id}/minutes`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              Notulensi
-            </Link>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Operator Studio · Transkrip &amp; Terjemahan Kontekstual ID ↔{" "}
+              <span className="font-zh">繁體中文</span>
+            </p>
           </div>
         </div>
 
-        {/* Warning banner if API key missing */}
-        {missingApiKey && (
-          <div className="rounded-xl bg-amber-50/80 border border-amber-200/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-sm text-amber-900">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>
-                API Key untuk provider aktif (
-                <strong>
-                  {settings?.aiProvider === "openrouter"
-                    ? "OpenRouter"
-                    : settings?.aiProvider === "nvidia"
-                      ? "NVIDIA NIM"
-                      : "Google Gemini"}
-                </strong>
-                ) belum dikonfigurasi. Terjemahan AI tidak akan berjalan sebelum
-                diisi.
-              </span>
-            </div>
-            <Link
-              href="/settings"
-              className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 transition"
-            >
-              Buka Pengaturan
-            </Link>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setQrOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 cursor-pointer"
+          >
+            <QrCode className="h-3.5 w-3.5 text-zinc-400" />
+            QR Peserta
+          </button>
 
-        {/* Error banner */}
-        {audioError && (
-          <div className="rounded-xl bg-rose-50/90 border border-rose-200/80 px-4 py-3 flex items-start justify-between gap-3 text-xs sm:text-sm text-rose-800">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-              <span>{audioError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAudioError(null)}
-              className="text-rose-500 hover:text-rose-700"
-              aria-label="Tutup pesan galat"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+          <a
+            href={`/projector/${session.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white cursor-pointer"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-[#e08238] dark:text-[#c96a22]" />
+            Layar Proyektor
+          </a>
 
-        {/* Main 2-Column Studio Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <AudioControlPanel
-            sourceMode={sourceMode}
-            onSourceModeChange={setSourceMode}
-            micDevices={micDevices}
-            selectedDeviceId={selectedDeviceId}
-            onSelectDevice={setSelectedDeviceId}
-            onRefreshDevices={() => void refreshDevices()}
-            isRecording={isRecording}
-            onStartRecording={() => void handleStartRecording()}
-            onStopRecording={handleStopRecording}
-            levels={levels}
-            vadRmsThreshold={vadRmsThreshold}
-            onVadThresholdChange={handleVadThresholdChange}
-            isProcessingAI={isProcessingAI}
-            queueCount={queueCount}
-            droppedChunksCount={droppedChunksCount}
-            onDismissDroppedWarning={() => setDroppedChunksCount(0)}
-            direction={direction}
-            onDirectionChange={(dir) => void handleDirectionChange(dir)}
-            showPinyin={showPinyin}
-            onTogglePinyin={() => setShowPinyin((v) => !v)}
-            contextNotes={contextNotes}
-            onContextNotesChange={setContextNotes}
-            onSaveContext={() => void handleSaveContext()}
-            savingContext={savingContext}
-            contextSaved={contextSaved}
-            manualText={manualText}
-            onManualTextChange={setManualText}
-            onManualTextSubmit={(e) => void handleManualTextTest(e)}
-            testingText={testingText}
-          />
+          <button
+            type="button"
+            onClick={() => void handleToggleSessionStatus()}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+              session.status === "live"
+                ? "border-rose-500/25 bg-[var(--bg-surface)] text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                : "border-emerald-500/25 bg-[var(--bg-surface)] text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400"
+            }`}
+          >
+            {session.status === "live" ? (
+              <>
+                <StopCircle className="h-3.5 w-3.5" />
+                Akhiri Sesi
+              </>
+            ) : (
+              <>
+                <PlayCircle className="h-3.5 w-3.5" />
+                Aktifkan Lagi
+              </>
+            )}
+          </button>
 
-          <TranscriptFeed
-            segments={segments}
-            showPinyin={showPinyin}
-            sseConnected={sseConnected}
-            autoScroll={autoScroll}
-            onAutoScrollChange={setAutoScroll}
-            onSaveEdit={handleSaveEdit}
-            onDeleteSegment={handleDeleteSegment}
-          />
+          <Link
+            href={`/session/${session.id}/minutes`}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#c96a22] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#b35a17] cursor-pointer"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Notulensi
+          </Link>
         </div>
+      </div>
 
-        <QrModal
-          open={qrOpen}
-          roomCode={session.roomCode}
-          onClose={() => setQrOpen(false)}
+      {/* Warning banner if API key missing */}
+      {missingApiKey && (
+        <div className="flex flex-col justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 sm:flex-row sm:items-center sm:text-sm">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#c96a22] dark:text-[#e08238]" />
+            <span>
+              API Key untuk provider aktif (
+              <strong>
+                {settings?.aiProvider === "openrouter"
+                  ? "OpenRouter"
+                  : settings?.aiProvider === "nvidia"
+                    ? "NVIDIA NIM"
+                    : "Google Gemini"}
+              </strong>
+              ) belum dikonfigurasi. Terjemahan AI tidak akan berjalan sebelum
+              diisi.
+            </span>
+          </div>
+          <Link
+            href="/settings"
+            className="shrink-0 rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 cursor-pointer"
+          >
+            Buka Pengaturan
+          </Link>
+        </div>
+      )}
+
+      {/* Error banner */}
+      {audioError && (
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs text-rose-800 dark:text-rose-200 sm:text-sm">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>{audioError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAudioError(null)}
+            className="text-rose-500 hover:text-rose-700 dark:hover:text-rose-300 cursor-pointer"
+            aria-label="Tutup pesan galat"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Main 2-Column Studio Grid */}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+        <AudioControlPanel
+          sourceMode={sourceMode}
+          onSourceModeChange={setSourceMode}
+          micDevices={micDevices}
+          selectedDeviceId={selectedDeviceId}
+          onSelectDevice={setSelectedDeviceId}
+          onRefreshDevices={() => void refreshDevices()}
+          isRecording={isRecording}
+          onStartRecording={() => void handleStartRecording()}
+          onStopRecording={handleStopRecording}
+          levels={levels}
+          vadRmsThreshold={vadRmsThreshold}
+          onVadThresholdChange={handleVadThresholdChange}
+          isProcessingAI={isProcessingAI}
+          queueCount={queueCount}
+          droppedChunksCount={droppedChunksCount}
+          onDismissDroppedWarning={() => setDroppedChunksCount(0)}
+          direction={direction}
+          onDirectionChange={(dir) => void handleDirectionChange(dir)}
+          showPinyin={showPinyin}
+          onTogglePinyin={() => setShowPinyin((v) => !v)}
+          contextNotes={contextNotes}
+          onContextNotesChange={setContextNotes}
+          onSaveContext={() => void handleSaveContext()}
+          savingContext={savingContext}
+          contextSaved={contextSaved}
+          manualText={manualText}
+          onManualTextChange={setManualText}
+          onManualTextSubmit={(e) => void handleManualTextTest(e)}
+          testingText={testingText}
+        />
+
+        <TranscriptFeed
+          segments={segments}
+          showPinyin={showPinyin}
+          sseConnected={sseConnected}
+          autoScroll={autoScroll}
+          onAutoScrollChange={setAutoScroll}
+          onSaveEdit={handleSaveEdit}
+          onDeleteSegment={handleDeleteSegment}
         />
       </div>
+
+      <QrModal
+        open={qrOpen}
+        roomCode={session.roomCode}
+        onClose={() => setQrOpen(false)}
+      />
     </div>
   );
 }

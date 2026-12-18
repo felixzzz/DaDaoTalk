@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type {
   SessionStatus,
+  SpeakerProfile,
   TranslationDirection,
   transcriptSegments,
 } from "@/db/schema";
@@ -19,7 +20,9 @@ export type RealtimeEvent =
   | { type: "segment"; data: TranscriptSegment }
   | { type: "segment_updated"; data: TranscriptSegment }
   | { type: "segment_deleted"; data: { id: string } }
-  | { type: "status"; data: SessionStatusEvent };
+  | { type: "status"; data: SessionStatusEvent }
+  | { type: "speakers"; data: { speakers: SpeakerProfile[] } }
+  | { type: "speaker_renamed"; data: { speakerId: string; speakerLabel: string } };
 
 export type RealtimeListener = (event: RealtimeEvent) => void;
 
@@ -93,4 +96,22 @@ export function emitSessionStatus(
   status: SessionStatusEvent
 ): void {
   realtimeBus.publish(sessionId, { type: "status", data: status });
+}
+
+export function emitSpeakersUpdated(
+  sessionId: string,
+  speakers: SpeakerProfile[]
+): void {
+  realtimeBus.publish(sessionId, { type: "speakers", data: { speakers } });
+}
+
+export function emitSpeakerRenamed(
+  sessionId: string,
+  speakerId: string,
+  speakerLabel: string
+): void {
+  realtimeBus.publish(sessionId, {
+    type: "speaker_renamed",
+    data: { speakerId, speakerLabel },
+  });
 }

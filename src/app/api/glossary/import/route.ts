@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { resetGlossaryToDefault } from "@/db/ensure-glossary";
 import { glossaryTerms } from "@/db/schema";
+import { invalidateGlossaryCache } from "@/lib/cache";
 import { createId } from "@/lib/id";
 
 export const dynamic = "force-dynamic";
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
 
     if ("action" in parsed.data && parsed.data.action === "reset_defaults") {
       const added = await resetGlossaryToDefault();
+      invalidateGlossaryCache();
       return NextResponse.json({
         ok: true,
         action: "reset_defaults",
@@ -130,6 +132,7 @@ export async function POST(request: NextRequest) {
       await db.insert(glossaryTerms).values(toInsert);
     }
 
+    invalidateGlossaryCache();
     return NextResponse.json({
       ok: true,
       added,

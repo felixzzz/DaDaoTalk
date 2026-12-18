@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { glossaryTerms } from "@/db/schema";
+import { invalidateGlossaryCache } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    invalidateGlossaryCache();
     return NextResponse.json({ term: updated });
   } catch (error) {
     console.error("PATCH /api/glossary/[id] error:", error);
@@ -124,6 +126,7 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       );
     }
 
+    invalidateGlossaryCache();
     return NextResponse.json({ ok: true, id: deleted.id });
   } catch (error) {
     console.error("DELETE /api/glossary/[id] error:", error);

@@ -7,6 +7,7 @@ import {
   sessions,
   transcriptSegments,
 } from "@/db/schema";
+import { invalidateSessionCache } from "@/lib/cache";
 import { emitSessionStatus } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
@@ -139,6 +140,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    invalidateSessionCache(id);
     emitSessionStatus(id, {
       status: updated.status,
       direction: updated.direction,
@@ -178,6 +180,7 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       );
     }
 
+    invalidateSessionCache(id);
     emitSessionStatus(id, {
       status: "ended",
       deleted: true,

@@ -2,7 +2,8 @@ import { GoogleGenAI } from "@google/genai";
 import type { ActionItem, BilingualItem, DetectedLanguage } from "@/db/schema";
 import {
   buildMinutesPrompt,
-  buildTranscribeTranslatePrompt,
+  buildTranscribeSystemInstruction,
+  buildTranscribeUserPrompt,
   parseJsonFromLLM,
 } from "./prompts";
 import type {
@@ -26,6 +27,12 @@ function normalizeDetectedLang(val: unknown): DetectedLanguage {
   return "id";
 }
 
+export function supportsZeroThinking(model: string): boolean {
+  // Gemini 2.5 Flash & Flash-Lite support thinkingBudget: 0 for low-latency streaming;
+  // 2.5 Pro requires thinking and rejects budget 0.
+  return /gemini-2\.5-flash/i.test(model);
+}
+
 export function normalizeTranscribeResult(
   raw: Partial<TranscribeTranslateResult>
 ): TranscribeTranslateResult {
@@ -35,6 +42,16 @@ export function normalizeTranscribeResult(
   const sourceText =
     typeof raw.sourceText === "string" ? raw.sourceText.trim() : textId || textZhTw;
   const pinyin = typeof raw.pinyin === "string" ? raw.pinyin.trim() : "";
+  const speakerId =
+    typeof raw.speakerId === "string" && raw.speakerId.trim()
+      ? raw.speakerId.trim()
+      : "spk_1";
+  const speakerLabel =
+    typeof raw.speakerLabel === "string" && raw.speakerLabel.trim()
+      ? raw.speakerLabel.trim()
+      : "Pembicara 1";
+  const speakerVoiceHint =
+    typeof raw.speakerVoiceHint === "string" ? raw.speakerVoiceHint.trim() : "";
 
   if (!isSpeech || (!textId && !textZhTw)) {
     return {
@@ -44,6 +61,9 @@ export function normalizeTranscribeResult(
       textId: "",
       textZhTw: "",
       pinyin: "",
+      speakerId,
+      speakerLabel,
+      speakerVoiceHint,
     };
   }
 
@@ -54,6 +74,9 @@ export function normalizeTranscribeResult(
     textId,
     textZhTw,
     pinyin,
+    speakerId,
+    speakerLabel,
+    speakerVoiceHint,
   };
 }
 
@@ -216,13 +239,17 @@ export class GeminiProvider implements AIProvider {
     input: TranscribeTranslateInput
   ): Promise<TranscribeTranslateResult> {
     const ai = this.createClient();
-    const prompt = buildTranscribeTranslatePrompt({
+    const systemInstruction = buildTranscribeSystemInstruction(input.glossary);
+    const userPrompt = buildTranscribeUserPrompt({
       manualText: input.manualText,
       direction: input.direction,
       mode: input.mode,
       contextNotes: input.contextNotes,
-      glossary: input.glossary,
       recentSegments: input.recentSegments,
+      includePinyin: input.includePinyin,
+      audioChannel: input.audioChannel,
+      knownSpeakers: input.knownSpeakers,
+      pinnedSpeaker: input.pinnedSpeaker,
     });
 
     const parts: Array<
@@ -238,7 +265,7 @@ export class GeminiProvider implements AIProvider {
         },
       });
     }
-    parts.push({ text: prompt });
+    parts.push({ text: userPrompt });
 
     const response = await this.runWithRetry((signal) =>
       ai.models.generateContent({
@@ -246,8 +273,13 @@ export class GeminiProvider implements AIProvider {
         contents: [{ role: "user", parts }],
         config: {
           abortSignal: signal,
+          systemInstruction,
           responseMimeType: "application/json",
           temperature: 0.2,
+          maxOutputTokens: 600,
+          ...(supportsZeroThinking(this.model)
+            ? { thinkingConfig: { thinkingBudget: 0 } }
+            : {}),
         },
       })
     );

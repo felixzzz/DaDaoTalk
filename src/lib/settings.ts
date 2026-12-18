@@ -41,6 +41,18 @@ const DEFAULT_VAD_MAX_CHUNK_MS = 7000;
 export const DEFAULT_VAD_RMS_THRESHOLD = 0.015;
 export const MIN_VAD_RMS_THRESHOLD = 0.002;
 export const MAX_VAD_RMS_THRESHOLD = 0.15;
+const SETTINGS_CACHE_TTL_MS = 30_000;
+
+const globalForSettingsCache = globalThis as typeof globalThis & {
+  __dadaotalkSettingsCache?: {
+    value: AppConfig & { vadRmsThreshold: number };
+    expiresAt: number;
+  };
+};
+
+export function invalidateSettingsCache(): void {
+  globalForSettingsCache.__dadaotalkSettingsCache = undefined;
+}
 
 const SETTING_KEYS = {
   aiProvider: "ai_provider",
@@ -124,6 +136,12 @@ export function toPublicAppConfig(config: AppConfig): PublicAppConfig {
 export async function getAppConfig(): Promise<
   AppConfig & { vadRmsThreshold: number }
 > {
+  const bypassCache = Boolean(process.env.VITEST);
+  const cached = globalForSettingsCache.__dadaotalkSettingsCache;
+  if (!bypassCache && cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
   const dbMap = new Map<string, string>();
 
   try {
@@ -206,7 +224,7 @@ export async function getAppConfig(): Promise<
     dbMap.get(SETTING_KEYS.vadRmsThreshold) ?? process.env.VAD_RMS_THRESHOLD
   );
 
-  return {
+  const resolved: AppConfig & { vadRmsThreshold: number } = {
     aiProvider,
     geminiApiKey,
     geminiModel,
@@ -218,6 +236,15 @@ export async function getAppConfig(): Promise<
     vadMaxChunkMs,
     vadRmsThreshold,
   };
+
+  if (!bypassCache) {
+    globalForSettingsCache.__dadaotalkSettingsCache = {
+      value: resolved,
+      expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
+    };
+  }
+
+  return resolved;
 }
 
 export async function getPublicAppConfig(): Promise<PublicAppConfig> {
@@ -322,5 +349,6 @@ export async function updateAppConfig(
       });
   }
 
+  invalidateSettingsCache();
   return getPublicAppConfig();
 }

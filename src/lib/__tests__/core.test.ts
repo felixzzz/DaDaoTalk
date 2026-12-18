@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { supportsZeroThinking } from "../ai/gemini-provider";
 import {
   buildTranscribeTranslatePrompt,
   parseJsonFromLLM,
 } from "../ai/prompts";
+import { determineAudioChannel } from "../audio/capture-engine";
 import { encodeWav16kMonoBytes } from "../audio/wav-encoder";
 import {
   buildMinutesMarkdown,
@@ -11,6 +13,7 @@ import {
 } from "../export/markdown";
 import { buildMinutesDocxBuffer } from "../export/docx";
 import { parseProvider, toPublicAppConfig } from "../settings";
+import { mergeDetectedSpeaker } from "../speakers";
 import {
   normalizeGeminiModelsResponse,
   normalizeNvidiaModelsResponse,
@@ -399,5 +402,92 @@ describe("Provider settings & model list normalization", () => {
       "meta/llama-3.3-70b-instruct",
       "qwen/qwen2.5-72b-instruct",
     ]);
+  });
+});
+
+describe("Latency optimization & speaker diarization", () => {
+  it("detects Gemini 2.5 Flash models eligible for thinkingBudget=0", () => {
+    expect(supportsZeroThinking("gemini-2.5-flash")).toBe(true);
+    expect(supportsZeroThinking("gemini-2.5-flash-lite")).toBe(true);
+    expect(supportsZeroThinking("gemini-2.5-flash-preview-05-20")).toBe(true);
+    expect(supportsZeroThinking("gemini-2.5-pro")).toBe(false);
+    expect(supportsZeroThinking("gemini-2.0-flash")).toBe(false);
+  });
+
+  it("determines physical audio channel from source mode and RMS levels", () => {
+    expect(determineAudioChannel("mic", 0.01, 0.05)).toBe("mic");
+    expect(determineAudioChannel("tab", 0.05, 0.01)).toBe("tab");
+    expect(determineAudioChannel("mixed", 0.04, 0.005)).toBe("mic");
+    expect(determineAudioChannel("mixed", 0.004, 0.03)).toBe("tab");
+    expect(determineAudioChannel("mixed", 0.025, 0.022)).toBe("mixed");
+  });
+
+  it("merges detected speakers, reuses existing profiles, and assigns new colors", () => {
+    const first = mergeDetectedSpeaker([], {
+      speakerId: "spk_1",
+      speakerLabel: "Pandita Lin",
+      voiceHint: "pria, Mandarin Taiwan",
+      channel: "mic",
+    });
+    expect(first.changed).toBe(true);
+    expect(first.speakers).toHaveLength(1);
+    expect(first.speaker.id).toBe("spk_1");
+    expect(first.speaker.label).toBe("Pandita Lin");
+
+    // Reuses existing speaker by ID without duplicating
+    const reuse = mergeDetectedSpeaker(first.speakers, {
+      speakerId: "spk_1",
+      speakerLabel: "Pembicara 1",
+      voiceHint: "pria",
+      channel: "mic",
+    });
+    expect(reuse.changed).toBe(false);
+    expect(reuse.speakers).toHaveLength(1);
+    expect(reuse.speaker.label).toBe("Pandita Lin");
+
+    // Adds second distinct speaker with a different color
+    const second = mergeDetectedSpeaker(reuse.speakers, {
+      speakerId: "spk_2",
+      speakerLabel: "Pak Budi",
+      voiceHint: "pria, Bahasa Indonesia",
+      channel: "tab",
+    });
+    expect(second.changed).toBe(true);
+    expect(second.speakers).toHaveLength(2);
+    expect(second.speaker.color).not.toBe(first.speaker.color);
+  });
+
+  it("injects speaker roster, pinned speaker, channel hint, and pinyin skip flag into prompt", () => {
+    const prompt = buildTranscribeTranslatePrompt({
+      direction: "auto",
+      mode: "meeting",
+      glossary: [],
+      recentSegments: [
+        {
+          detectedLang: "id",
+          textId: "Selamat pagi semua",
+          textZhTw: "大家早安",
+          speakerId: "spk_1",
+          speakerLabel: "Pak Budi",
+        },
+      ],
+      includePinyin: false,
+      audioChannel: "tab",
+      knownSpeakers: [
+        {
+          id: "spk_1",
+          label: "Pak Budi",
+          color: "amber",
+          voiceHint: "pria, kontraktor",
+          channel: "tab",
+        },
+      ],
+      pinnedSpeaker: { id: "spk_1", label: "Pak Budi" },
+    });
+
+    expect(prompt).toContain("Audio Tab Meeting Online");
+    expect(prompt).toContain('id="spk_1", label="Pak Budi"');
+    expect(prompt).toContain('Dimatikan oleh operator — isi "pinyin": ""');
+    expect(prompt).toContain("Pak Budi (spk_1)");
   });
 });

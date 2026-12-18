@@ -1,11 +1,49 @@
+import type { AudioChannelHint } from "@/db/schema";
 import { encodeWav16kMono } from "./wav-encoder";
 
 export type AudioSourceMode = "mic" | "tab" | "mixed";
+export type LatencyPresetKey = "fast" | "balanced" | "mimbar";
+
+export const LATENCY_PRESETS: Record<
+  LatencyPresetKey,
+  {
+    label: string;
+    desc: string;
+    vadSilenceMs: number;
+    vadMaxChunkMs: number;
+  }
+> = {
+  fast: {
+    label: "Cepat",
+    desc: "550ms jeda / 4.2s maks",
+    vadSilenceMs: 550,
+    vadMaxChunkMs: 4200,
+  },
+  balanced: {
+    label: "Seimbang",
+    desc: "750ms jeda / 5.5s maks",
+    vadSilenceMs: 750,
+    vadMaxChunkMs: 5500,
+  },
+  mimbar: {
+    label: "Mimbar",
+    desc: "1100ms jeda / 7.5s maks",
+    vadSilenceMs: 1100,
+    vadMaxChunkMs: 7500,
+  },
+};
 
 export interface AudioLevels {
   mic: number;
   tab: number;
   mixed: number;
+}
+
+export interface AudioChunkMeta {
+  audioChannel: AudioChannelHint;
+  durationMs: number;
+  micAvgRms: number;
+  tabAvgRms: number;
 }
 
 export interface AudioCaptureOptions {
@@ -15,7 +53,7 @@ export interface AudioCaptureOptions {
   vadMaxChunkMs?: number;
   rmsThreshold?: number;
   minSpeechMs?: number;
-  onChunk: (blob: Blob) => void;
+  onChunk: (blob: Blob, meta: AudioChunkMeta) => void;
   onLevel?: (levels: AudioLevels) => void;
   onError?: (message: string) => void;
   onStateChange?: (state: "idle" | "starting" | "recording" | "stopped") => void;
@@ -33,10 +71,22 @@ const DEFAULT_VAD_SILENCE_MS = 900;
 const DEFAULT_VAD_MAX_CHUNK_MS = 7000;
 const DEFAULT_RMS_THRESHOLD = 0.015;
 const DEFAULT_MIN_SPEECH_MS = 350;
-const PRE_ROLL_MS = 300;
+const PRE_ROLL_MS = 250;
 const PROCESSOR_BUFFER_SIZE = 4096;
 const WORKLET_PROCESSOR_NAME = "dadaotalk-pcm-capture";
 const WORKLET_FRAME_SIZE = 2048;
+
+export function determineAudioChannel(
+  sourceMode: AudioSourceMode,
+  micAvgRms: number,
+  tabAvgRms: number
+): AudioChannelHint {
+  if (sourceMode === "mic") return "mic";
+  if (sourceMode === "tab") return "tab";
+  if (micAvgRms > tabAvgRms * 1.5 && micAvgRms > 0.006) return "mic";
+  if (tabAvgRms > micAvgRms * 1.5 && tabAvgRms > 0.006) return "tab";
+  return "mixed";
+}
 
 const WORKLET_PROCESSOR_CODE = `
 class DaDaoTalkPcmCaptureProcessor extends AudioWorkletProcessor {
@@ -82,13 +132,20 @@ export function computeRms(samples: Float32Array): number {
   return Math.sqrt(sumSq / samples.length);
 }
 
-function readAnalyserLevel(
+function readAnalyserRms(
   analyser: AnalyserNode | null,
   buf: Float32Array<ArrayBuffer>
 ): number {
   if (!analyser) return 0;
   analyser.getFloatTimeDomainData(buf);
-  const rms = computeRms(buf);
+  return computeRms(buf);
+}
+
+function readAnalyserLevel(
+  analyser: AnalyserNode | null,
+  buf: Float32Array<ArrayBuffer>
+): number {
+  const rms = readAnalyserRms(analyser, buf);
   // Scale RMS into a visually responsive 0..1 range
   return Math.min(1, rms * 4.5);
 }
@@ -132,6 +189,10 @@ export class VadStateMachine {
 
   public getRmsThreshold(): number {
     return this.rmsThreshold;
+  }
+
+  public isCurrentlySpeaking(): boolean {
+    return this.isSpeaking;
   }
 
   public updateConfig(config: {
@@ -255,6 +316,10 @@ export class AudioCaptureEngine {
   private muteGainNode: GainNode | null = null;
   private levelTimer: ReturnType<typeof setInterval> | null = null;
   private running = false;
+  private micRmsAccum = 0;
+  private tabRmsAccum = 0;
+  private rmsSampleCount = 0;
+  private chunkRmsBuf = new Float32Array(new ArrayBuffer(512 * 4));
 
   constructor(options: AudioCaptureOptions) {
     this.options = options;
@@ -355,14 +420,24 @@ export class AudioCaptureEngine {
         this.attachScriptProcessor(mixerGain);
       }
 
-      // 3. Start VU meter polling
+      // 3. Start VU meter polling (and sample raw mic/tab RMS during active speech)
       const levelBuf = new Float32Array(new ArrayBuffer(512 * 4));
       this.levelTimer = setInterval(() => {
         if (!this.running) return;
+        const micRms = readAnalyserRms(this.micAnalyser, levelBuf);
+        const tabRms = readAnalyserRms(this.tabAnalyser, levelBuf);
+        const mixedRms = readAnalyserRms(this.mixedAnalyser, levelBuf);
+
+        if (this.vad.isCurrentlySpeaking()) {
+          this.micRmsAccum += micRms;
+          this.tabRmsAccum += tabRms;
+          this.rmsSampleCount += 1;
+        }
+
         this.options.onLevel?.({
-          mic: readAnalyserLevel(this.micAnalyser, levelBuf),
-          tab: readAnalyserLevel(this.tabAnalyser, levelBuf),
-          mixed: readAnalyserLevel(this.mixedAnalyser, levelBuf),
+          mic: Math.min(1, micRms * 4.5),
+          tab: Math.min(1, tabRms * 4.5),
+          mixed: Math.min(1, mixedRms * 4.5),
         });
       }, 65);
 
@@ -445,11 +520,46 @@ export class AudioCaptureEngine {
     this.muteGainNode.connect(this.audioCtx.destination);
   }
 
+  private buildAndResetChunkMeta(sampleCount: number, sampleRate: number): AudioChunkMeta {
+    if (this.rmsSampleCount === 0 && this.vad.isCurrentlySpeaking()) {
+      this.micRmsAccum += readAnalyserRms(this.micAnalyser, this.chunkRmsBuf);
+      this.tabRmsAccum += readAnalyserRms(this.tabAnalyser, this.chunkRmsBuf);
+      this.rmsSampleCount = 1;
+    }
+
+    const micAvgRms =
+      this.rmsSampleCount > 0 ? this.micRmsAccum / this.rmsSampleCount : 0;
+    const tabAvgRms =
+      this.rmsSampleCount > 0 ? this.tabRmsAccum / this.rmsSampleCount : 0;
+
+    this.micRmsAccum = 0;
+    this.tabRmsAccum = 0;
+    this.rmsSampleCount = 0;
+
+    return {
+      audioChannel: determineAudioChannel(
+        this.options.sourceMode,
+        micAvgRms,
+        tabAvgRms
+      ),
+      durationMs: Math.round((sampleCount / sampleRate) * 1000),
+      micAvgRms,
+      tabAvgRms,
+    };
+  }
+
   private handleAudioFrame(frame: Float32Array, sampleRate: number): void {
+    const wasSpeaking = this.vad.isCurrentlySpeaking();
     const emitted = this.vad.processFrame(frame, sampleRate);
     if (emitted) {
+      const meta = this.buildAndResetChunkMeta(emitted.length, sampleRate);
       const blob = encodeWav16kMono(emitted, sampleRate);
-      this.options.onChunk(blob);
+      this.options.onChunk(blob, meta);
+    } else if (wasSpeaking && !this.vad.isCurrentlySpeaking()) {
+      // Discarded short noise burst
+      this.micRmsAccum = 0;
+      this.tabRmsAccum = 0;
+      this.rmsSampleCount = 0;
     }
   }
 
@@ -458,8 +568,13 @@ export class AudioCaptureEngine {
     const sampleRate = this.audioCtx.sampleRate;
     const emitted = this.vad.flush(sampleRate);
     if (emitted) {
+      const meta = this.buildAndResetChunkMeta(emitted.length, sampleRate);
       const blob = encodeWav16kMono(emitted, sampleRate);
-      this.options.onChunk(blob);
+      this.options.onChunk(blob, meta);
+    } else {
+      this.micRmsAccum = 0;
+      this.tabRmsAccum = 0;
+      this.rmsSampleCount = 0;
     }
   }
 
@@ -622,6 +737,9 @@ export class AudioCaptureEngine {
       this.audioCtx = null;
     }
 
+    this.micRmsAccum = 0;
+    this.tabRmsAccum = 0;
+    this.rmsSampleCount = 0;
     this.vad.reset();
   }
 }

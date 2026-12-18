@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { ensureGlossarySeeded } from "@/db/ensure-glossary";
 import { glossaryTerms, type GlossaryCategory } from "@/db/schema";
+import { invalidateGlossaryCache } from "@/lib/cache";
 import { createId } from "@/lib/id";
 
 export const dynamic = "force-dynamic";
@@ -124,6 +125,7 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
+    invalidateGlossaryCache();
     return NextResponse.json({ term: created }, { status: 201 });
   } catch (error) {
     console.error("POST /api/glossary error:", error);

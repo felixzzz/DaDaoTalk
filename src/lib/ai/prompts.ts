@@ -35,41 +35,33 @@ function formatRecentSegments(
     return "(Belum ada segmen sebelumnya — ini adalah awal sesi)";
   }
   return recent
-    .map(
-      (seg, idx) =>
-        `${idx + 1}. [${seg.detectedLang}] ID: ${seg.textId} | 繁中: ${seg.textZhTw}`
-    )
+    .map((seg, idx) => {
+      const spk = seg.speakerLabel?.trim()
+        ? ` | ${seg.speakerLabel.trim()}${seg.speakerId ? ` (${seg.speakerId})` : ""}`
+        : "";
+      return `${idx + 1}. [${seg.detectedLang}${spk}] ID: ${seg.textId} | 繁中: ${seg.textZhTw}`;
+    })
     .join("\n");
 }
 
-export function buildTranscribeTranslatePrompt(
-  input: Omit<TranscribeTranslateInput, "audioBase64" | "mimeType">
+function formatKnownSpeakers(
+  speakers: TranscribeTranslateInput["knownSpeakers"]
 ): string {
-  const modeInstruction =
-    input.mode === "mimbar"
-      ? "MODE SESI: Mimbar / Ceramah Dharma (講道／法會). Gunakan bahasa yang khidmat, santun, akurat secara terminologi spiritual, dan mengalir alami."
-      : "MODE SESI: Rapat / Meeting Online (線上會議／專案討論). Gunakan bahasa profesional, lugas, dan akurat untuk koordinasi proyek, keputusan, serta istilah teknis konstruksi maupun organisasi.";
-
-  let directionInstruction: string;
-  if (input.direction === "id-to-zh") {
-    directionInstruction =
-      "ARAH TERJEMAHAN: Utama Bahasa Indonesia → 繁體中文 (Mandarin Tradisional). Tetap tangani jika pembicara menyelipkan istilah Mandarin/Hokkien/Inggris (code-switching).";
-  } else if (input.direction === "zh-to-id") {
-    directionInstruction =
-      "ARAH TERJEMAHAN: Utama 繁體中文 (Mandarin) → Bahasa Indonesia. Tetap tangani jika pembicara menyelipkan istilah Indonesia/Inggris (code-switching).";
-  } else {
-    directionInstruction =
-      "ARAH TERJEMAHAN: Deteksi otomatis (Auto ID ↔ 繁體中文). Pembicara dapat berbicara dalam Bahasa Indonesia, Mandarin, atau campuran keduanya (code-switching) dalam satu kalimat.";
+  if (!speakers || speakers.length === 0) {
+    return "(Belum ada pembicara tercatat — mulai dari spk_1 / Pembicara 1)";
   }
+  return speakers
+    .map((s) => {
+      const ch = s.channel && s.channel !== "unknown" ? ` | kanal: ${s.channel}` : "";
+      const hint = s.voiceHint ? ` | ciri suara: ${s.voiceHint}` : "";
+      return `- ${s.id}: "${s.label}"${ch}${hint}`;
+    })
+    .join("\n");
+}
 
-  const contextSection = input.contextNotes?.trim()
-    ? `\nCATATAN KONTEKS SESI:\n${input.contextNotes.trim()}\n`
-    : "";
-
-  const inputSection = input.manualText?.trim()
-    ? `SUMBER INPUT (TEKS MANUAL UNTUK DITERJEMAHKAN):\n"""${input.manualText.trim()}"""\nKarena ini adalah teks manual, set "isSpeech": true.`
-    : `SUMBER INPUT: Audio terlampir.\nTranskripsikan ucapan yang terdengar dengan akurat lalu terjemahkan. Jika audio hanya berisi keheningan, noise ruangan, batuk, tepuk tangan, atau suara latar tanpa ucapan manusia yang bermakna, kembalikan "isSpeech": false dengan string kosong untuk field teks lainnya.`;
-
+export function buildTranscribeSystemInstruction(
+  glossary: TranscribeTranslateInput["glossary"]
+): string {
   return `Anda adalah penerjemah simultan & ahli bahasa profesional (Bahasa Indonesia ↔ Mandarin Tradisional / 繁體中文) dengan keahlian domain mendalam di bidang:
 1. Yi Guan Dao (一貫道) — istilah vihara/Fo Tang, Pandita/點傳師, Tiga Mustika/三寶, kitab suci, tata upacara, dsb.
 2. Buddha Dharma (佛法) — sutra, Bodhisattva, paramita, karma, kebijaksanaan, dsb.
@@ -80,15 +72,72 @@ ATURAN WAJIB (SANGAT PENTING):
 - SELALU gunakan aksara Mandarin Tradisional (繁體中文 / 台灣繁體標準) untuk "textZhTw". JANGAN PERNAH menggunakan aksara Mandarin Sederhana (簡體中文).
 - Wajib menghormati dan memprioritaskan padanan kata dari KAMUS ISTILAH AKTIF di bawah ini apabila istilah terkait muncul.
 - Tangani alih kode (code-switching Indonesia ↔ Mandarin) secara natural agar kedua versi ("textId" dan "textZhTw") utuh, jelas, dan setia pada makna asli pembicara.
-- Sertakan Hanyu Pinyin lengkap dengan tanda nada (tone marks, contoh: "Yīguàndào Diǎnchuánshī") untuk "textZhTw" pada field "pinyin".
-- Gunakan konteks 5 segmen terakhir untuk menjaga konsistensi nama orang, istilah, dan kesinambungan kalimat.
+- Gunakan konteks 5 segmen terakhir untuk menjaga konsistensi nama orang, istilah, pembicara, dan kesinambungan kalimat.
 - Kembalikan HANYA JSON valid tanpa teks pengantar atau penutup.
 
-${modeInstruction}
-${directionInstruction}
-${contextSection}
 KAMUS ISTILAH AKTIF (WAJIB DIIKUTI):
-${formatGlossarySection(input.glossary)}
+${formatGlossarySection(glossary)}`;
+}
+
+export function buildTranscribeUserPrompt(
+  input: Omit<TranscribeTranslateInput, "audioBase64" | "mimeType" | "glossary">
+): string {
+  const modeInstruction =
+    input.mode === "mimbar"
+      ? "MODE SESI: Mimbar / Ceramah Dharma (講道／法會). Gunakan bahasa khidmat, santun, dan akurat secara terminologi spiritual."
+      : "MODE SESI: Rapat / Meeting Online (線上會議／專案討論). Gunakan bahasa profesional, lugas, dan akurat untuk koordinasi proyek & istilah teknis.";
+
+  let directionInstruction: string;
+  if (input.direction === "id-to-zh") {
+    directionInstruction =
+      "ARAH TERJEMAHAN: Utama Bahasa Indonesia → 繁體中文. Tetap tangani code-switching Mandarin/Hokkien/Inggris.";
+  } else if (input.direction === "zh-to-id") {
+    directionInstruction =
+      "ARAH TERJEMAHAN: Utama 繁體中文 → Bahasa Indonesia. Tetap tangani code-switching Indonesia/Inggris.";
+  } else {
+    directionInstruction =
+      "ARAH TERJEMAHAN: Deteksi otomatis (Auto ID ↔ 繁體中文), termasuk kalimat campuran (code-switching).";
+  }
+
+  const contextSection = input.contextNotes?.trim()
+    ? `\nCATATAN KONTEKS SESI:\n${input.contextNotes.trim()}\n`
+    : "";
+
+  const channelHint =
+    input.audioChannel === "mic"
+      ? "KANAL AUDIO: Mikrofon Lokal / Mimbar (pembicara di ruangan/operator)."
+      : input.audioChannel === "tab"
+        ? "KANAL AUDIO: Audio Tab Meeting Online (peserta jarak jauh di Zoom/Meet/Teams)."
+        : input.audioChannel === "mixed"
+          ? "KANAL AUDIO: Gabungan Mic + Meeting."
+          : "KANAL AUDIO: Tidak spesifik.";
+
+  const speakerRule = input.pinnedSpeaker
+    ? `IDENTIFIKASI PEMBICARA (DIKUNCI OPERATOR): Pembicara SAAT INI dikunci ke id="${input.pinnedSpeaker.id}", label="${input.pinnedSpeaker.label}". Anda WAJIB memakai speakerId dan speakerLabel tersebut.`
+    : `IDENTIFIKASI PEMBICARA (DIARIZATION):
+Cocokkan karakteristik suara (gender, timbre, nada, bahasa, dan kanal audio) dengan DAFTAR PEMBICARA DIKETAHUI di bawah.
+- Jika suara cocok dengan pembicara yang sudah ada, gunakan "speakerId" dan "speakerLabel" yang persis sama.
+- Jika terdengar pembicara baru yang berbeda suara, buat id baru berurutan (misal "spk_2", "spk_3") dan label baru (misal "Pembicara 2" atau sebut nama jika terucap, atau "Pembicara Online 1" jika dari kanal tab).
+- Isi "speakerVoiceHint" singkat (mis. "pria dewasa, bariton, Bahasa Indonesia") agar segmen berikutnya konsisten.`;
+
+  const pinyinRule =
+    input.includePinyin === false
+      ? 'PINYIN: Dimatikan oleh operator — isi "pinyin": "" (string kosong) untuk mempercepat respons.'
+      : 'PINYIN: Sertakan Hanyu Pinyin lengkap dengan tanda nada (tone marks, contoh: "Yīguàndào Diǎnchuánshī") untuk "textZhTw" pada field "pinyin".';
+
+  const inputSection = input.manualText?.trim()
+    ? `SUMBER INPUT (TEKS MANUAL UNTUK DITERJEMAHKAN):\n"""${input.manualText.trim()}"""\nKarena ini adalah teks manual, set "isSpeech": true.`
+    : `SUMBER INPUT: Audio terlampir.\nTranskripsikan ucapan yang terdengar dengan akurat lalu terjemahkan. Jika audio hanya berisi keheningan, noise ruangan, batuk, tepuk tangan, atau suara latar tanpa ucapan manusia yang bermakna, kembalikan "isSpeech": false dengan string kosong untuk field teks lainnya.`;
+
+  return `${modeInstruction}
+${directionInstruction}
+${channelHint}
+${pinyinRule}
+${contextSection}
+${speakerRule}
+
+DAFTAR PEMBICARA DIKETAHUI:
+${formatKnownSpeakers(input.knownSpeakers)}
 
 KONTEKS 5 SEGMEN TERAKHIR (UNTUK KESINAMBUNGAN):
 ${formatRecentSegments(input.recentSegments)}
@@ -102,8 +151,29 @@ FORMAT OUTPUT JSON KETAT:
   "sourceText": "teks asli sesuai yang diucapkan pembicara",
   "textId": "versi Bahasa Indonesia yang alami dan akurat",
   "textZhTw": "自然且準確的繁體中文版本（嚴禁簡體字）",
-  "pinyin": "Zìrán qiě zhǔnquè de Fántǐ Zhōngwén bǎnběn"
+  "pinyin": "Zìrán qiě zhǔnquè de Fántǐ Zhōngwén bǎnběn",
+  "speakerId": "spk_1",
+  "speakerLabel": "Pembicara 1",
+  "speakerVoiceHint": "deskripsi singkat karakter suara"
 }`;
+}
+
+export function buildTranscribeTranslatePrompt(
+  input: Omit<TranscribeTranslateInput, "audioBase64" | "mimeType">
+): string {
+  const sys = buildTranscribeSystemInstruction(input.glossary);
+  const user = buildTranscribeUserPrompt({
+    manualText: input.manualText,
+    direction: input.direction,
+    mode: input.mode,
+    contextNotes: input.contextNotes,
+    recentSegments: input.recentSegments,
+    includePinyin: input.includePinyin,
+    audioChannel: input.audioChannel,
+    knownSpeakers: input.knownSpeakers,
+    pinnedSpeaker: input.pinnedSpeaker,
+  });
+  return `${sys}\n\n${user}`;
 }
 
 export function buildMinutesPrompt(input: GenerateMinutesInput): string {
@@ -114,10 +184,12 @@ export function buildMinutesPrompt(input: GenerateMinutesInput): string {
 
   const transcriptLines = input.segments.length
     ? input.segments
-        .map(
-          (seg) =>
-            `[#${seg.seq} | ${seg.createdAt}]\n  ID: ${seg.textId}\n  繁中: ${seg.textZhTw}`
-        )
+        .map((seg) => {
+          const spk = seg.speakerLabel?.trim()
+            ? ` | ${seg.speakerLabel.trim()}`
+            : "";
+          return `[#${seg.seq} | ${seg.createdAt}${spk}]\n  ID: ${seg.textId}\n  繁中: ${seg.textZhTw}`;
+        })
         .join("\n")
     : "(Transkrip kosong)";
 
@@ -133,6 +205,7 @@ Susun notulensi dwibahasa yang terstruktur, akurat, dan mudah dibaca berdasarkan
 ATURAN WAJIB:
 - SELALU gunakan aksara Mandarin Tradisional (繁體中文) untuk seluruh teks Mandarin. JANGAN PERNAH menggunakan aksara Sederhana (簡體中文).
 - Pertahankan istilah baku dari KAMUS ISTILAH AKTIF.
+- Perhatikan nama/label pembicara pada setiap segmen transkrip untuk mengatribusikan pernyataan penting, keputusan, dan mengisi kolom "pic" pada "actionItems" secara akurat jika relevan.
 - Jangan mengarang keputusan atau tindak lanjut yang tidak ada di transkrip. Jika tidak ada keputusan atau tindak lanjut, kembalikan array kosong [].
 - Setiap item pada "keyPoints" dan "decisions" harus berpasangan secara setara dalam Bahasa Indonesia ("id") dan 繁體中文 ("zhTw").
 - Setiap item pada "actionItems" berisi "taskId", "taskZhTw", "pic" (isi "-" jika tidak disebutkan), dan "deadline" (isi "-" jika tidak disebutkan).

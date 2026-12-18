@@ -13,12 +13,30 @@ export type SessionMode = "meeting" | "mimbar";
 export type TranslationDirection = "auto" | "id-to-zh" | "zh-to-id";
 export type SessionStatus = "live" | "ended";
 export type DetectedLanguage = "id" | "zh-TW" | "mixed";
+export type AudioChannelHint = "mic" | "tab" | "mixed" | "unknown";
+export type SpeakerColor =
+  | "amber"
+  | "sky"
+  | "emerald"
+  | "violet"
+  | "rose"
+  | "teal"
+  | "orange"
+  | "indigo";
 export type GlossaryCategory =
   | "yiguandao"
   | "buddha_dharma"
   | "confucianism"
   | "construction"
   | "general";
+
+export interface SpeakerProfile {
+  id: string;
+  label: string;
+  color: SpeakerColor;
+  voiceHint: string;
+  channel?: AudioChannelHint;
+}
 
 export interface BilingualItem {
   id: string;
@@ -43,6 +61,7 @@ export const sessions = pgTable("sessions", {
     .default("auto"),
   status: text("status").$type<SessionStatus>().notNull().default("live"),
   contextNotes: text("context_notes").notNull().default(""),
+  speakers: jsonb("speakers").$type<SpeakerProfile[]>().notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -65,6 +84,12 @@ export const transcriptSegments = pgTable(
     textId: text("text_id").notNull(),
     textZhTw: text("text_zh_tw").notNull(),
     pinyin: text("pinyin").notNull().default(""),
+    speakerId: text("speaker_id").notNull().default("spk_1"),
+    speakerLabel: text("speaker_label").notNull().default(""),
+    audioChannel: text("audio_channel")
+      .$type<AudioChannelHint>()
+      .notNull()
+      .default("unknown"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

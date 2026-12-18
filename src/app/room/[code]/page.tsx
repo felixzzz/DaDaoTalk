@@ -13,6 +13,7 @@ import {
   Unlock,
   WifiOff,
 } from "lucide-react";
+import type { SpeakerProfile } from "@/db/schema";
 import {
   useSessionStream,
   type SegmentData,
@@ -20,6 +21,7 @@ import {
   type SessionStatusUpdate,
 } from "@/hooks/useSessionStream";
 import { useWakeLock } from "@/hooks/useWakeLock";
+import { getSpeakerColorById, getSpeakerColorClasses } from "@/lib/speakers";
 
 type DisplayFilter = "bilingual" | "id" | "zh";
 
@@ -40,6 +42,7 @@ export default function RoomMobilePage() {
   const roomCode = (params?.code ?? "").trim().toUpperCase();
 
   const [session, setSession] = useState<SessionData | null>(null);
+  const [speakers, setSpeakers] = useState<SpeakerProfile[]>([]);
   const [initialSegments, setInitialSegments] = useState<SegmentData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +76,7 @@ export default function RoomMobilePage() {
     initialSegments,
     enabled: Boolean(session?.id),
     onStatusUpdate: handleStatusUpdate,
+    onSpeakersUpdate: setSpeakers,
   });
 
   // Initial room lookup
@@ -93,6 +97,9 @@ export default function RoomMobilePage() {
       .then((data) => {
         if (!active) return;
         setSession(data.session ?? null);
+        setSpeakers(
+          Array.isArray(data.session?.speakers) ? data.session.speakers : []
+        );
         const loaded: SegmentData[] = Array.isArray(data.segments)
           ? data.segments
           : [];
@@ -307,6 +314,12 @@ export default function RoomMobilePage() {
           <div className="space-y-3">
             {segments.map((seg, idx) => {
               const isLatest = idx === segments.length - 1;
+              const speakerLabel =
+                seg.speakerLabel?.trim() ||
+                speakers.find((s) => s.id === seg.speakerId)?.label ||
+                "";
+              const speakerColor = getSpeakerColorById(speakers, seg.speakerId);
+              const speakerStyle = getSpeakerColorClasses(speakerColor);
               return (
                 <article
                   key={seg.id}
@@ -316,10 +329,22 @@ export default function RoomMobilePage() {
                       : "border-zinc-200/80"
                   }`}
                 >
-                  <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-2">
-                    <span className="font-mono tabular-nums font-medium text-zinc-500">
-                      #{seg.seq}
-                    </span>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 mb-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono tabular-nums font-medium text-zinc-500">
+                        #{seg.seq}
+                      </span>
+                      {speakerLabel && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border truncate max-w-[160px] ${speakerStyle.pill}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${speakerStyle.dot}`}
+                          />
+                          <span className="truncate">{speakerLabel}</span>
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2">
                       <span className="px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-600 font-medium">
                         {seg.detectedLang === "zh-TW"

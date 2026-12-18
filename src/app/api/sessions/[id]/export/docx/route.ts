@@ -64,6 +64,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
         textId: seg.textId,
         textZhTw: seg.textZhTw,
         pinyin: seg.pinyin,
+        speakerLabel: seg.speakerLabel,
         createdAt: seg.createdAt,
       })),
     });

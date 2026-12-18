@@ -66,6 +66,10 @@ export class NvidiaProvider implements AIProvider {
       contextNotes: input.contextNotes,
       glossary: input.glossary,
       recentSegments: input.recentSegments,
+      includePinyin: input.includePinyin,
+      audioChannel: input.audioChannel,
+      knownSpeakers: input.knownSpeakers,
+      pinnedSpeaker: input.pinnedSpeaker,
     });
 
     const hasAudio = Boolean(input.audioBase64 && !input.manualText?.trim());

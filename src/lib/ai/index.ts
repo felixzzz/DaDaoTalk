@@ -7,10 +7,12 @@ import type { AIProvider } from "./types";
 export * from "./types";
 export {
   buildMinutesPrompt,
+  buildTranscribeSystemInstruction,
   buildTranscribeTranslatePrompt,
+  buildTranscribeUserPrompt,
   parseJsonFromLLM,
 } from "./prompts";
-export { GeminiProvider } from "./gemini-provider";
+export { GeminiProvider, supportsZeroThinking } from "./gemini-provider";
 export { NvidiaProvider } from "./nvidia-provider";
 export { OpenRouterProvider } from "./openrouter-provider";
 export { fetchProviderModels, type ProviderModelInfo } from "./models";

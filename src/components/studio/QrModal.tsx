@@ -25,7 +25,7 @@ export function QrModal({ open, roomCode, onClose }: QrModalProps) {
     QRCode.toDataURL(url, {
       width: 280,
       margin: 2,
-      color: { dark: "#18181b", light: "#ffffff" },
+      color: { dark: "#111113", light: "#ffffff" },
     })
       .then((dataUrl) => setQrDataUrl(dataUrl))
       .catch(() => {});
@@ -55,78 +55,86 @@ export function QrModal({ open, roomCode, onClose }: QrModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-zinc-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="QR Peserta Mobile"
     >
       <div
-        className="bg-white rounded-2xl border border-zinc-200/80 max-w-sm w-full p-6 shadow-xl space-y-4"
+        className="w-full max-w-sm space-y-4 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-zinc-900">
-            QR Peserta Mobile
-          </h3>
+          <div>
+            <p className="font-zh text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+              手機掃碼加入 · Akses Peserta
+            </p>
+            <h3 className="text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+              QR Peserta Mobile
+            </h3>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition"
+            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
             aria-label="Tutup modal QR"
           >
-            <X className="w-4 h-4" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <p className="text-xs text-zinc-500 leading-relaxed">
+        <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
           Peserta dapat memindai kode QR ini untuk mengikuti terjemahan langsung
-          di ponsel mereka.
+          di ponsel mereka tanpa login.
         </p>
 
         <div className="flex flex-col items-center justify-center py-2">
           {qrDataUrl ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={qrDataUrl}
-              alt={`QR Ruangan ${roomCode}`}
-              className="w-56 h-56 rounded-xl border border-zinc-200/80 p-2 bg-white"
-            />
+            <div className="rounded-2xl border border-zinc-200/80 bg-white p-2.5 shadow-xs">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={qrDataUrl}
+                alt={`QR Ruangan ${roomCode}`}
+                className="h-52 w-52 rounded-xl"
+              />
+            </div>
           ) : (
-            <div className="w-56 h-56 rounded-xl bg-zinc-50 border border-zinc-200/80 flex items-center justify-center">
-              <Loader2 className="w-6 h-6 animate-spin text-amber-600" />
+            <div className="flex h-56 w-56 items-center justify-center rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+              <Loader2 className="h-6 w-6 animate-spin text-[#c96a22]" />
             </div>
           )}
           <div className="mt-3 text-center">
-            <p className="text-[11px] uppercase tracking-wider text-zinc-400">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-zinc-400 dark:text-zinc-500">
               Kode Ruangan
             </p>
-            <p className="font-mono text-2xl font-bold tracking-widest text-amber-600">
+            <p className="font-mono-code mt-0.5 text-2xl font-bold tracking-widest text-[#c96a22] dark:text-[#e08238]">
               {roomCode}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 bg-zinc-50 rounded-xl p-1.5 border border-zinc-200/80">
+        <div className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1.5">
           <input
             type="text"
             readOnly
             value={roomUrl}
-            className="flex-1 bg-transparent text-xs font-mono text-zinc-700 px-2 focus:outline-none truncate"
+            aria-label="Tautan ruangan peserta"
+            className="font-mono-code flex-1 truncate bg-transparent px-2 text-xs text-zinc-700 focus:outline-none dark:text-zinc-300"
           />
           <button
             type="button"
             onClick={() => void copyRoomLink()}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 shrink-0 transition"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white cursor-pointer"
           >
             {copiedLink ? (
               <>
-                <Check className="w-3.5 h-3.5" />
+                <Check className="h-3.5 w-3.5 text-emerald-400 dark:text-emerald-600" />
                 Disalin
               </>
             ) : (
               <>
-                <Copy className="w-3.5 h-3.5" />
+                <Copy className="h-3.5 w-3.5" />
                 Salin Link
               </>
             )}

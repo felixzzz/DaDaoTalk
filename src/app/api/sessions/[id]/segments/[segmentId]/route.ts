@@ -12,13 +12,17 @@ const updateSegmentSchema = z
     textId: z.string().trim().max(5000).optional(),
     textZhTw: z.string().trim().max(5000).optional(),
     pinyin: z.string().trim().max(5000).optional(),
+    speakerId: z.string().trim().max(100).optional(),
+    speakerLabel: z.string().trim().max(100).optional(),
   })
   .refine(
     (data) =>
       data.textId !== undefined ||
       data.textZhTw !== undefined ||
-      data.pinyin !== undefined,
-    { message: "Minimal satu teks segmen harus diisi untuk pembaruan." }
+      data.pinyin !== undefined ||
+      data.speakerId !== undefined ||
+      data.speakerLabel !== undefined,
+    { message: "Minimal satu kolom segmen harus diisi untuk pembaruan." }
   );
 
 type RouteContext = { params: Promise<{ id: string; segmentId: string }> };
@@ -51,6 +55,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
     if (parsed.data.pinyin !== undefined) {
       updateValues.pinyin = parsed.data.pinyin;
+    }
+    if (parsed.data.speakerId !== undefined) {
+      updateValues.speakerId = parsed.data.speakerId;
+    }
+    if (parsed.data.speakerLabel !== undefined) {
+      updateValues.speakerLabel = parsed.data.speakerLabel;
     }
 
     const [updated] = await db

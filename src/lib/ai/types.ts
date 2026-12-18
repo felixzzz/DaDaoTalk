@@ -1,8 +1,10 @@
 import type {
   ActionItem,
+  AudioChannelHint,
   BilingualItem,
   DetectedLanguage,
   SessionMode,
+  SpeakerProfile,
   TranslationDirection,
 } from "@/db/schema";
 import type { AIProviderType } from "@/lib/settings";
@@ -19,6 +21,8 @@ export interface ContextSegment {
   detectedLang: string;
   textId: string;
   textZhTw: string;
+  speakerId?: string;
+  speakerLabel?: string;
 }
 
 export interface TranscribeTranslateInput {
@@ -30,6 +34,10 @@ export interface TranscribeTranslateInput {
   contextNotes?: string;
   glossary: GlossaryItemForPrompt[];
   recentSegments: ContextSegment[];
+  includePinyin?: boolean;
+  audioChannel?: AudioChannelHint;
+  knownSpeakers?: SpeakerProfile[];
+  pinnedSpeaker?: { id: string; label: string } | null;
 }
 
 export interface TranscribeTranslateResult {
@@ -39,6 +47,9 @@ export interface TranscribeTranslateResult {
   textId: string;
   textZhTw: string;
   pinyin: string;
+  speakerId: string;
+  speakerLabel: string;
+  speakerVoiceHint: string;
 }
 
 export interface BilingualMinutesResult {
@@ -54,6 +65,7 @@ export interface GenerateMinutesSegment {
   textId: string;
   textZhTw: string;
   pinyin: string;
+  speakerLabel?: string;
   createdAt: string;
 }
 

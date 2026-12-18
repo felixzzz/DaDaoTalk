@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type {
+  AudioChannelHint,
   DetectedLanguage,
   SessionMode,
   SessionStatus,
+  SpeakerProfile,
   TranslationDirection,
 } from "@/db/schema";
 
@@ -17,6 +19,7 @@ export interface SessionData {
   direction: TranslationDirection;
   status: SessionStatus;
   contextNotes: string;
+  speakers?: SpeakerProfile[];
   createdAt: string;
   endedAt: string | null;
 }
@@ -30,6 +33,9 @@ export interface SegmentData {
   textId: string;
   textZhTw: string;
   pinyin: string;
+  speakerId?: string;
+  speakerLabel?: string;
+  audioChannel?: AudioChannelHint;
   createdAt: string;
 }
 
@@ -46,6 +52,7 @@ export interface UseSessionStreamOptions {
   initialSegments?: SegmentData[];
   enabled?: boolean;
   onStatusUpdate?: (update: SessionStatusUpdate) => void;
+  onSpeakersUpdate?: (speakers: SpeakerProfile[]) => void;
 }
 
 export interface UseSessionStreamResult {
@@ -81,6 +88,7 @@ export function useSessionStream({
   initialSegments = [],
   enabled = true,
   onStatusUpdate,
+  onSpeakersUpdate,
 }: UseSessionStreamOptions): UseSessionStreamResult {
   const [segments, setSegments] = useState<SegmentData[]>(initialSegments);
   const [connected, setConnected] = useState(false);
@@ -91,10 +99,15 @@ export function useSessionStream({
   const lastSeqRef = useRef<number>(getMaxSeq(initialSegments));
   const prevSessionIdRef = useRef<string>(sessionId);
   const onStatusUpdateRef = useRef(onStatusUpdate);
+  const onSpeakersUpdateRef = useRef(onSpeakersUpdate);
 
   useEffect(() => {
     onStatusUpdateRef.current = onStatusUpdate;
   }, [onStatusUpdate]);
+
+  useEffect(() => {
+    onSpeakersUpdateRef.current = onSpeakersUpdate;
+  }, [onSpeakersUpdate]);
 
   // Reset or merge when sessionId or initialSegments change
   useEffect(() => {
@@ -228,6 +241,36 @@ export function useSessionStream({
       }
     };
 
+    const handleSpeakers = (raw: string) => {
+      try {
+        const data = JSON.parse(raw);
+        if (Array.isArray(data?.speakers)) {
+          onSpeakersUpdateRef.current?.(data.speakers);
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    };
+
+    const handleSpeakerRenamed = (raw: string) => {
+      try {
+        const data = JSON.parse(raw);
+        const speakerId =
+          typeof data?.speakerId === "string" ? data.speakerId : "";
+        const speakerLabel =
+          typeof data?.speakerLabel === "string" ? data.speakerLabel : "";
+        if (!speakerId || !speakerLabel) return;
+
+        setSegments((prev) =>
+          prev.map((s) =>
+            s.speakerId === speakerId ? { ...s, speakerLabel } : s
+          )
+        );
+      } catch {
+        // Ignore malformed frame
+      }
+    };
+
     es.onopen = () => setConnected(true);
     es.onerror = () => setConnected(false);
     es.onmessage = (e) => handleSegmentPayload(e.data);
@@ -245,6 +288,12 @@ export function useSessionStream({
     );
     es.addEventListener("status", (e) =>
       handleStatus((e as MessageEvent).data)
+    );
+    es.addEventListener("speakers", (e) =>
+      handleSpeakers((e as MessageEvent).data)
+    );
+    es.addEventListener("speaker_renamed", (e) =>
+      handleSpeakerRenamed((e as MessageEvent).data)
     );
 
     return () => {

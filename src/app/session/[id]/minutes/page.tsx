@@ -57,6 +57,8 @@ interface SegmentData {
   textId: string;
   textZhTw: string;
   pinyin: string;
+  speakerId?: string;
+  speakerLabel?: string;
   createdAt: string;
 }
 
@@ -281,6 +283,7 @@ export default function SessionMinutesPage() {
         textId: s.textId,
         textZhTw: s.textZhTw,
         pinyin: s.pinyin,
+        speakerLabel: s.speakerLabel,
         createdAt: s.createdAt,
       })),
     };
@@ -1085,8 +1088,15 @@ export default function SessionMinutesPage() {
                   className="print-avoid-break grid grid-cols-1 gap-3 p-3.5 text-xs sm:text-sm md:grid-cols-2"
                 >
                   <div className="space-y-1">
-                    <div className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                      #{seg.seq} · {formatTime(seg.createdAt)}
+                    <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-400 tabular-nums">
+                      <span>
+                        #{seg.seq} · {formatTime(seg.createdAt)}
+                      </span>
+                      {seg.speakerLabel && (
+                        <span className="font-sans rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200/80">
+                          {seg.speakerLabel}
+                        </span>
+                      )}
                     </div>
                     <p className="leading-relaxed text-zinc-800">
                       {seg.textId}

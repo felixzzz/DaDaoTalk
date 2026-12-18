@@ -161,6 +161,9 @@ describe("realtime SSE pub/sub bus", () => {
     textId: "Selamat pagi",
     textZhTw: "早安",
     pinyin: "zǎo ān",
+    speakerId: "spk_1",
+    speakerLabel: "Pembicara 1",
+    audioChannel: "mic",
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
   };
 

@@ -1,18 +1,40 @@
 import type { Metadata } from "next";
-import { Inter, Noto_Sans_TC } from "next/font/google";
+import {
+  Instrument_Serif,
+  JetBrains_Mono,
+  Noto_Sans_TC,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
 import "./globals.css";
-import { Navbar } from "@/components/Navbar";
+import { AppShell } from "@/components/AppShell";
+import { ThemeProvider } from "@/components/ThemeProvider";
 
-const inter = Inter({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-inter",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const instrumentSerif = Instrument_Serif({
+  subsets: ["latin"],
+  weight: "400",
+  style: ["normal", "italic"],
+  variable: "--font-serif",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-mono",
   display: "swap",
 });
 
 const notoSansTc = Noto_Sans_TC({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-noto-sans-tc",
+  variable: "--font-zh",
   display: "swap",
 });
 
@@ -22,16 +44,26 @@ export const metadata: Metadata = {
     "Studio transkrip dan terjemahan kontekstual real-time Bahasa Indonesia ↔ 繁體中文 untuk mimbar ceramah, diskusi Dharma, dan rapat profesional.",
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('dadaotalk-theme');if(t==='dark'||(!t&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="id" className={`${inter.variable} ${notoSansTc.variable}`}>
-      <body className="min-h-screen bg-[#fafafa] text-zinc-900 antialiased selection:bg-amber-100 selection:text-zinc-900">
-        <Navbar />
-        <div className="min-h-[calc(100vh-3.5rem)]">{children}</div>
+    <html
+      lang="id"
+      suppressHydrationWarning
+      className={`${plusJakartaSans.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable} ${notoSansTc.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] antialiased selection:bg-[#c96a22]/20 selection:text-[var(--text-primary)]">
+        <ThemeProvider>
+          <AppShell>{children}</AppShell>
+        </ThemeProvider>
       </body>
     </html>
   );

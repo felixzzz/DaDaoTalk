@@ -71,6 +71,10 @@ export class OpenRouterProvider implements AIProvider {
       contextNotes: input.contextNotes,
       glossary: input.glossary,
       recentSegments: input.recentSegments,
+      includePinyin: input.includePinyin,
+      audioChannel: input.audioChannel,
+      knownSpeakers: input.knownSpeakers,
+      pinnedSpeaker: input.pinnedSpeaker,
     });
 
     let content: unknown = prompt;
