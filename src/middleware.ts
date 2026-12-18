@@ -42,12 +42,16 @@ function isProtectedOperatorPage(pathname: string): boolean {
     pathname === "/" ||
     pathname === "/session" ||
     pathname.startsWith("/session/") ||
+    pathname === "/video" ||
+    pathname.startsWith("/video/") ||
     pathname === "/glossary" ||
     pathname.startsWith("/glossary/") ||
     pathname === "/settings" ||
     pathname.startsWith("/settings/") ||
     pathname === "/guide" ||
-    pathname.startsWith("/guide/")
+    pathname.startsWith("/guide/") ||
+    pathname === "/test-scribe" ||
+    pathname.startsWith("/test-scribe/")
   );
 }
 

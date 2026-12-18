@@ -26,6 +26,7 @@ import {
 } from "@/hooks/useSessionStream";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { getSpeakerColorById, getSpeakerColorClasses } from "@/lib/speakers";
+import { BrandMark } from "@/components/BrandMark";
 
 export default function ProjectorPage() {
   const params = useParams<{ id: string }>();
@@ -184,7 +185,7 @@ export default function ProjectorPage() {
     QRCode.toDataURL(roomUrl, {
       width: 220,
       margin: 2,
-      color: { dark: "#18181b", light: "#ffffff" },
+      color: { dark: "#111113", light: "#ffffff" },
     })
       .then((url) => setQrDataUrl(url))
       .catch(() => {});
@@ -235,9 +236,9 @@ export default function ProjectorPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-200 flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
+      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0c] text-zinc-200">
+        <div className="space-y-3 text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[#e08238] border-t-transparent" />
           <p className="text-sm text-zinc-400">Memuat Layar Proyektor...</p>
         </div>
       </div>
@@ -246,8 +247,8 @@ export default function ProjectorPage() {
 
   if (error || !session) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-6">
-        <div className="max-w-md text-center space-y-3">
+      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0c] p-6 text-zinc-100">
+        <div className="max-w-md space-y-3 text-center">
           <h1 className="text-xl font-semibold text-zinc-100">
             Sesi Tidak Ditemukan
           </h1>
@@ -261,33 +262,53 @@ export default function ProjectorPage() {
 
   return (
     <div
-      className={`min-h-screen w-full flex flex-col justify-between transition-colors duration-300 select-none ${
-        isDark ? "bg-zinc-950 text-zinc-50" : "bg-zinc-50 text-zinc-900"
+      className={`relative flex min-h-screen w-full select-none flex-col justify-between transition-colors duration-300 ${
+        isDark
+          ? "bg-[#0a0a0c] text-zinc-50"
+          : "bg-[#f6f6f3] text-zinc-900"
       }`}
     >
+      {/* Subtle Ambient Radial Stage Glow in Dark Mode */}
+      {isDark && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(224,130,56,0.07),transparent_60%)]"
+        />
+      )}
+
       {/* Top minimal status header */}
       <header
-        className={`px-6 md:px-12 pt-6 pb-3 flex items-center justify-between transition-opacity duration-300 ${
+        className={`relative z-10 flex items-center justify-between px-6 pt-6 pb-3 transition-opacity duration-300 md:px-12 ${
           toolbarVisible ? "opacity-100" : "opacity-35"
         }`}
       >
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
+              isDark
+                ? "border-white/10 bg-[#121215] text-zinc-100"
+                : "border-zinc-900/10 bg-white text-zinc-900"
+            }`}
+          >
+            <BrandMark className="h-4 w-4" />
+          </span>
+
           {session.status === "live" ? (
             <span
-              className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wider border ${
+              className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-semibold tracking-wider ${
                 isDark
-                  ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-400"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-700"
               }`}
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               LIVE
             </span>
           ) : (
             <span
-              className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium ${
+              className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-medium ${
                 isDark
-                  ? "bg-zinc-900 text-zinc-400 border border-zinc-800"
+                  ? "border border-white/10 bg-[#121215] text-zinc-400"
                   : "bg-zinc-200/80 text-zinc-600"
               }`}
             >
@@ -295,7 +316,7 @@ export default function ProjectorPage() {
             </span>
           )}
           <h1
-            className={`text-sm md:text-base font-medium truncate ${
+            className={`truncate text-sm font-medium md:text-base ${
               isDark ? "text-zinc-400" : "text-zinc-600"
             }`}
           >
@@ -303,18 +324,18 @@ export default function ProjectorPage() {
           </h1>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex shrink-0 items-center gap-3">
           {!connected && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-amber-500">
-              <WifiOff className="w-3.5 h-3.5" />
+            <span className="inline-flex items-center gap-1.5 text-xs text-[#e08238]">
+              <WifiOff className="h-3.5 w-3.5" />
               Menyambung ulang...
             </span>
           )}
           <span
-            className={`font-mono text-xs md:text-sm px-3 py-1 rounded-lg border tracking-wider ${
+            className={`font-mono-code rounded-xl border px-3 py-1 text-xs tracking-wider md:text-sm ${
               isDark
-                ? "bg-zinc-900/80 border-zinc-800 text-zinc-300"
-                : "bg-white border-zinc-200/80 text-zinc-700"
+                ? "border-white/10 bg-[#121215]/90 text-zinc-300"
+                : "border-zinc-200/80 bg-white text-zinc-700"
             }`}
           >
             {session.roomCode}
@@ -323,28 +344,28 @@ export default function ProjectorPage() {
       </header>
 
       {/* Main Subtitle Stage */}
-      <main className="flex-1 flex flex-col justify-center px-6 md:px-14 lg:px-24 py-6 max-w-[1600px] w-full mx-auto">
+      <main className="relative z-10 mx-auto flex w-full max-w-[1600px] flex-1 flex-col justify-center px-6 py-6 md:px-14 lg:px-24">
         {visibleSegments.length === 0 ? (
-          <div className="text-center space-y-5 py-16">
+          <div className="space-y-5 py-16 text-center">
             <div
-              className={`inline-flex items-center justify-center w-14 h-14 rounded-2xl border ${
+              className={`inline-flex h-14 w-14 items-center justify-center rounded-2xl border ${
                 isDark
-                  ? "bg-zinc-900 text-amber-400 border-zinc-800"
-                  : "bg-white text-amber-600 border-zinc-200/80 shadow-xs"
+                  ? "border-white/10 bg-[#121215] text-[#e08238]"
+                  : "border-zinc-200/80 bg-white text-[#c96a22] shadow-xs"
               }`}
             >
-              <Radio className="w-7 h-7 animate-pulse" />
+              <Radio className="h-7 w-7 animate-pulse" />
             </div>
             <div className="space-y-2">
               <p
-                className={`text-2xl md:text-4xl font-semibold tracking-tight ${
+                className={`text-2xl font-semibold tracking-tight md:text-4xl ${
                   isDark ? "text-zinc-100" : "text-zinc-900"
                 }`}
               >
                 Menunggu suara pembicara...
               </p>
               <p
-                className={`text-xl md:text-3xl font-medium font-zh ${
+                className={`font-zh text-xl font-medium md:text-3xl ${
                   isDark ? "text-zinc-400" : "text-zinc-500"
                 }`}
                 lang="zh-Hant"
@@ -367,23 +388,23 @@ export default function ProjectorPage() {
               return (
                 <div
                   key={seg.id}
-                  className={`transition-all duration-500 rounded-2xl ${
+                  className={`rounded-2xl transition-all duration-500 ${
                     isLatest
                       ? isDark
-                        ? "bg-zinc-900/75 border border-zinc-800 p-7 md:p-10 shadow-2xl shadow-black/50"
-                        : "bg-white border border-zinc-200/90 p-7 md:p-10 shadow-lg shadow-zinc-200/60"
+                        ? "border border-white/10 border-l-4 border-l-[#e08238] bg-[#121215]/90 p-7 shadow-2xl shadow-black/60 md:p-10"
+                        : "border border-zinc-200/90 border-l-4 border-l-[#c96a22] bg-white p-7 shadow-lg shadow-zinc-200/50 md:p-10"
                       : isDark
-                        ? "opacity-35 px-7 py-2"
-                        : "opacity-40 px-7 py-2"
+                        ? "px-7 py-2 opacity-35"
+                        : "px-7 py-2 opacity-40"
                   }`}
                 >
                   {showSpeakers && speakerLabel && (
-                    <div className="mb-2.5">
+                    <div className="mb-3">
                       <span
-                        className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs md:text-sm font-semibold border ${speakerStyle.pill}`}
+                        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold md:text-sm ${speakerStyle.pill}`}
                       >
                         <span
-                          className={`w-2 h-2 rounded-full ${speakerStyle.dot}`}
+                          className={`h-2 w-2 rounded-full ${speakerStyle.dot}`}
                         />
                         {speakerLabel}
                       </span>
@@ -393,7 +414,7 @@ export default function ProjectorPage() {
                   {/* Traditional Chinese */}
                   {seg.textZhTw && (
                     <p
-                      className={`font-semibold leading-snug tracking-wide font-zh ${
+                      className={`font-zh font-semibold leading-snug tracking-wide ${
                         isOlder ? "text-xl md:text-2xl" : fontSizeClasses.zh
                       } ${isDark ? "text-zinc-50" : "text-zinc-950"}`}
                       lang="zh-Hant"
@@ -407,7 +428,7 @@ export default function ProjectorPage() {
                     <p
                       className={`mt-2.5 font-normal tracking-wide ${
                         isOlder ? "text-sm md:text-base" : fontSizeClasses.pinyin
-                      } ${isDark ? "text-amber-400/85" : "text-amber-700/90"}`}
+                      } ${isDark ? "text-[#e08238]/90" : "text-[#c96a22]"}`}
                     >
                       {seg.pinyin}
                     </p>
@@ -433,43 +454,43 @@ export default function ProjectorPage() {
       {/* Optional Floating QR Badge for attendees to scan */}
       {showQr && qrDataUrl && (
         <div
-          className={`fixed bottom-20 right-6 z-30 rounded-2xl p-4 shadow-2xl border flex flex-col items-center gap-2 backdrop-blur-md ${
+          className={`fixed right-6 bottom-20 z-30 flex flex-col items-center gap-2 rounded-2xl border p-4 shadow-2xl backdrop-blur-xl ${
             isDark
-              ? "bg-zinc-900/95 border-zinc-800 text-zinc-100"
-              : "bg-white/95 border-zinc-200/80 text-zinc-900"
+              ? "border-white/10 bg-[#121215]/95 text-zinc-100"
+              : "border-zinc-200/80 bg-white/95 text-zinc-900"
           }`}
         >
-          <div className="w-full flex items-center justify-between gap-4">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-500">
+          <div className="flex w-full items-center justify-between gap-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#e08238]">
               Pindai Peserta
             </span>
             <button
               type="button"
               onClick={() => setShowQr(false)}
-              className={`p-1 rounded-md transition ${
-                isDark ? "hover:bg-zinc-800" : "hover:bg-zinc-100"
+              className={`rounded-md p-1 transition cursor-pointer ${
+                isDark ? "hover:bg-white/10" : "hover:bg-zinc-100"
               }`}
               aria-label="Tutup QR"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={qrDataUrl}
             alt={`QR Room ${session.roomCode}`}
-            className="w-40 h-40 rounded-lg bg-white p-1"
+            className="h-40 w-40 rounded-xl bg-white p-1.5"
           />
           <div className="text-center">
             <p className="text-[11px] opacity-60">Kode Ruangan</p>
-            <p className="font-mono text-lg font-bold tracking-widest text-amber-500">
+            <p className="font-mono-code text-lg font-bold tracking-widest text-[#e08238]">
               {session.roomCode}
             </p>
           </div>
         </div>
       )}
 
-      {/* Floating Auto-Hiding Glass Bottom Toolbar */}
+      {/* Floating Auto-Hiding Glass Bottom Dock */}
       <div
         onMouseEnter={() => {
           hoveringToolbarRef.current = true;
@@ -479,44 +500,44 @@ export default function ProjectorPage() {
           hoveringToolbarRef.current = false;
           revealToolbar();
         }}
-        className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-40 transition-all duration-300 ${
+        className={`fixed bottom-5 left-1/2 z-40 -translate-x-1/2 transition-all duration-300 ${
           toolbarVisible
-            ? "opacity-100 translate-y-0"
-            : "opacity-0 translate-y-4 pointer-events-none"
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none translate-y-4 opacity-0"
         }`}
       >
         <div
-          className={`flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 rounded-2xl border shadow-xl backdrop-blur-md ${
+          className={`flex items-center gap-1 rounded-2xl border px-2.5 py-1.5 shadow-2xl backdrop-blur-xl sm:gap-1.5 ${
             isDark
-              ? "bg-zinc-900/80 border-zinc-800/90 text-zinc-200"
-              : "bg-white/85 border-zinc-200/90 text-zinc-800"
+              ? "border-white/10 bg-[#121215]/85 text-zinc-200"
+              : "border-zinc-200/90 bg-white/85 text-zinc-800"
           }`}
         >
           {/* Font size */}
           <div
-            className={`flex items-center gap-0.5 pr-1.5 mr-0.5 border-r ${
-              isDark ? "border-zinc-800" : "border-zinc-200"
+            className={`mr-0.5 flex items-center gap-0.5 border-r pr-1.5 ${
+              isDark ? "border-white/10" : "border-zinc-200"
             }`}
           >
             <button
               type="button"
               onClick={() => setFontStep((s) => Math.max(0, s - 1))}
               disabled={fontStep === 0}
-              className="inline-flex items-center gap-0.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold hover:bg-zinc-500/15 disabled:opacity-35 transition"
+              className="inline-flex items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition hover:bg-zinc-500/15 disabled:opacity-35 cursor-pointer"
               title="Perkecil huruf (-)"
             >
-              <Minus className="w-3.5 h-3.5" />
+              <Minus className="h-3.5 w-3.5" />
               <span>A</span>
             </button>
             <button
               type="button"
               onClick={() => setFontStep((s) => Math.min(5, s + 1))}
               disabled={fontStep === 5}
-              className="inline-flex items-center gap-0.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold hover:bg-zinc-500/15 disabled:opacity-35 transition"
+              className="inline-flex items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition hover:bg-zinc-500/15 disabled:opacity-35 cursor-pointer"
               title="Perbesar huruf (+)"
             >
               <span>A</span>
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="h-3.5 w-3.5" />
             </button>
           </div>
 
@@ -524,14 +545,14 @@ export default function ProjectorPage() {
           <button
             type="button"
             onClick={() => setShowPinyin((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
               showPinyin
-                ? "bg-amber-600/15 text-amber-500 border border-amber-500/30"
-                : "hover:bg-zinc-500/15 opacity-75"
+                ? "border border-[#e08238]/30 bg-[#e08238]/15 text-[#e08238]"
+                : "opacity-75 hover:bg-zinc-500/15"
             }`}
             title="Tampilkan/Sembunyikan Pinyin (P)"
           >
-            <Type className="w-3.5 h-3.5" />
+            <Type className="h-3.5 w-3.5" />
             <span>Pinyin</span>
           </button>
 
@@ -539,14 +560,14 @@ export default function ProjectorPage() {
           <button
             type="button"
             onClick={() => setShowSpeakers((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
               showSpeakers
-                ? "bg-amber-600/15 text-amber-500 border border-amber-500/30"
-                : "hover:bg-zinc-500/15 opacity-75"
+                ? "border border-[#e08238]/30 bg-[#e08238]/15 text-[#e08238]"
+                : "opacity-75 hover:bg-zinc-500/15"
             }`}
             title="Tampilkan/Sembunyikan Pembicara (S)"
           >
-            <Users className="w-3.5 h-3.5" />
+            <Users className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Pembicara</span>
           </button>
 
@@ -554,17 +575,17 @@ export default function ProjectorPage() {
           <button
             type="button"
             onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium hover:bg-zinc-500/15 transition"
+            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-500/15 cursor-pointer"
             title="Ubah Tema Gelap/Terang (T)"
           >
             {isDark ? (
               <>
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
+                <Sun className="h-3.5 w-3.5 text-amber-400" />
                 <span className="hidden sm:inline">Terang</span>
               </>
             ) : (
               <>
-                <Moon className="w-3.5 h-3.5 text-zinc-700" />
+                <Moon className="h-3.5 w-3.5 text-zinc-700" />
                 <span className="hidden sm:inline">Gelap</span>
               </>
             )}
@@ -574,14 +595,14 @@ export default function ProjectorPage() {
           <button
             type="button"
             onClick={() => setShowQr((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
               showQr
-                ? "bg-amber-600/15 text-amber-500 border border-amber-500/30"
+                ? "border border-[#e08238]/30 bg-[#e08238]/15 text-[#e08238]"
                 : "hover:bg-zinc-500/15"
             }`}
             title="Tampilkan QR Peserta (Q)"
           >
-            <QrCode className="w-3.5 h-3.5" />
+            <QrCode className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">QR</span>
           </button>
 
@@ -589,17 +610,17 @@ export default function ProjectorPage() {
           <button
             type="button"
             onClick={() => void toggleFullscreen()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium hover:bg-zinc-500/15 transition"
+            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-500/15 cursor-pointer"
             title="Layar Penuh (F)"
           >
             {isFullscreen ? (
               <>
-                <Minimize className="w-3.5 h-3.5" />
+                <Minimize className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Keluar</span>
               </>
             ) : (
               <>
-                <Maximize className="w-3.5 h-3.5" />
+                <Maximize className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Layar Penuh</span>
               </>
             )}

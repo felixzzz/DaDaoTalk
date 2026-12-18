@@ -242,6 +242,9 @@ export class GeminiProvider implements AIProvider {
     const systemInstruction = buildTranscribeSystemInstruction(input.glossary);
     const userPrompt = buildTranscribeUserPrompt({
       manualText: input.manualText,
+      sttTranscript: input.sttTranscript,
+      sttDetectedLang: input.sttDetectedLang,
+      sttSpeakerHint: input.sttSpeakerHint,
       direction: input.direction,
       mode: input.mode,
       contextNotes: input.contextNotes,
@@ -257,7 +260,11 @@ export class GeminiProvider implements AIProvider {
       | { inlineData: { data: string; mimeType: string } }
     > = [];
 
-    if (input.audioBase64 && !input.manualText?.trim()) {
+    if (
+      input.audioBase64 &&
+      !input.manualText?.trim() &&
+      !input.sttTranscript?.trim()
+    ) {
       parts.push({
         inlineData: {
           data: input.audioBase64,
@@ -276,7 +283,7 @@ export class GeminiProvider implements AIProvider {
           systemInstruction,
           responseMimeType: "application/json",
           temperature: 0.2,
-          maxOutputTokens: 600,
+          maxOutputTokens: input.maxOutputTokens ?? 600,
           ...(supportsZeroThinking(this.model)
             ? { thinkingConfig: { thinkingBudget: 0 } }
             : {}),

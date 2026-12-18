@@ -53,6 +53,12 @@ export interface AudioCaptureOptions {
   vadMaxChunkMs?: number;
   rmsThreshold?: number;
   minSpeechMs?: number;
+  rawFrameMode?: boolean;
+  onRawFrame?: (
+    frame: Float32Array,
+    sampleRate: number,
+    meta: { rms: number; audioChannel: AudioChannelHint }
+  ) => void;
   onChunk: (blob: Blob, meta: AudioChunkMeta) => void;
   onLevel?: (levels: AudioLevels) => void;
   onError?: (message: string) => void;
@@ -549,6 +555,19 @@ export class AudioCaptureEngine {
   }
 
   private handleAudioFrame(frame: Float32Array, sampleRate: number): void {
+    if (this.options.rawFrameMode && this.options.onRawFrame) {
+      const rms = computeRms(frame);
+      const micRms = readAnalyserRms(this.micAnalyser, this.chunkRmsBuf);
+      const tabRms = readAnalyserRms(this.tabAnalyser, this.chunkRmsBuf);
+      const audioChannel = determineAudioChannel(
+        this.options.sourceMode,
+        micRms,
+        tabRms
+      );
+      this.options.onRawFrame(frame, sampleRate, { rms, audioChannel });
+      return;
+    }
+
     const wasSpeaking = this.vad.isCurrentlySpeaking();
     const emitted = this.vad.processFrame(frame, sampleRate);
     if (emitted) {
@@ -564,7 +583,7 @@ export class AudioCaptureEngine {
   }
 
   public flush(): void {
-    if (!this.audioCtx) return;
+    if (!this.audioCtx || this.options.rawFrameMode) return;
     const sampleRate = this.audioCtx.sampleRate;
     const emitted = this.vad.flush(sampleRate);
     if (emitted) {

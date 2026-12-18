@@ -12,19 +12,32 @@ import {
   ExternalLink,
   FileText,
   Hash,
+  Languages,
   Loader2,
+  Mic,
   PlayCircle,
   QrCode,
   StopCircle,
   X,
 } from "lucide-react";
-import type { SessionStatus, TranslationDirection } from "@/db/schema";
+import type {
+  AudioChannelHint,
+  SessionStatus,
+  TranslationDirection,
+} from "@/db/schema";
 import {
   AudioCaptureEngine,
+  type AudioChunkMeta,
   type AudioLevels,
   type AudioSourceMode,
 } from "@/lib/audio/capture-engine";
+import {
+  RealtimeSttSession,
+  type RealtimeConnectionStatus,
+} from "@/lib/audio/realtime-stt-session";
+import { TranscriptCoalescer } from "@/lib/audio/transcript-coalescer";
 import { blobToBase64 } from "@/lib/audio/wav-encoder";
+import type { ElevenLabsRealtimeModel } from "@/lib/stt/elevenlabs-realtime";
 import {
   mergeSegments,
   useSessionStream,
@@ -37,6 +50,10 @@ import { AudioControlPanel } from "@/components/studio/AudioControlPanel";
 import { TranscriptFeed } from "@/components/studio/TranscriptFeed";
 import { QrModal } from "@/components/studio/QrModal";
 import { ModeBadge, StatusBadge } from "@/components/StatusBadge";
+import {
+  formatSttSummary,
+  formatTranslationSummary,
+} from "@/lib/settings-display";
 
 interface PublicSettings {
   aiProvider: "gemini" | "openrouter" | "nvidia";
@@ -46,10 +63,43 @@ interface PublicSettings {
   hasGeminiKey: boolean;
   hasOpenrouterKey: boolean;
   hasNvidiaKey: boolean;
+  sttProvider?:
+    | "ai_provider"
+    | "elevenlabs"
+    | "elevenlabs_wss"
+    | "google_chirp_http"
+    | "google_chirp_grpc"
+    | "groq_whisper"
+    | "gemini_live";
+  elevenlabsModel?: string;
+  elevenlabsRealtimeModel?: ElevenLabsRealtimeModel;
+  elevenlabsUseKeyterms?: boolean;
+  hasElevenlabsKey?: boolean;
+  googleCloudModel?: string;
+  googleCloudLocation?: string;
+  hasGoogleCredentials?: boolean;
+  googleChirpGrpcProxyUrl?: string;
+  googleChirpUsePhraseSet?: boolean;
+  groqModel?: string;
+  hasGroqKey?: boolean;
+  geminiLiveModel?: string;
+  sttAutoSleepEnabled?: boolean;
+  sttAutoSleepSecs?: number;
   vadSilenceMs: number;
   vadMaxChunkMs: number;
   vadRmsThreshold?: number;
 }
+
+type StudioQueueItem =
+  | { kind: "audio"; blob: Blob; audioChannel: AudioChannelHint }
+  | {
+      kind: "stt";
+      text: string;
+      languageCode?: string;
+      speakerHint?: string;
+      audioChannel: AudioChannelHint;
+      sttSource: string;
+    };
 
 const MAX_PENDING_CHUNKS = 5;
 const DEFAULT_VAD_RMS_THRESHOLD = 0.015;
@@ -81,6 +131,13 @@ export default function OperatorStudioPage() {
   const [queueCount, setQueueCount] = useState(0);
   const [droppedChunksCount, setDroppedChunksCount] = useState(0);
   const [isProcessingAI, setIsProcessingAI] = useState(false);
+  const [streamingStatus, setStreamingStatus] =
+    useState<RealtimeConnectionStatus>("idle");
+  const [partialTranscript, setPartialTranscript] = useState("");
+  const [partialLang, setPartialLang] = useState<string | undefined>(undefined);
+  const [sttFallbackNotice, setSttFallbackNotice] = useState<string | null>(
+    null
+  );
 
   // Translation controls
   const [direction, setDirection] = useState<TranslationDirection>("auto");
@@ -100,9 +157,12 @@ export default function OperatorStudioPage() {
 
   // Refs for audio engine & sequential chunk queue
   const engineRef = useRef<AudioCaptureEngine | null>(null);
-  const chunkQueueRef = useRef<Blob[]>([]);
+  const realtimeSessionRef = useRef<RealtimeSttSession | null>(null);
+  const coalescerRef = useRef<TranscriptCoalescer | null>(null);
+  const chunkQueueRef = useRef<StudioQueueItem[]>([]);
   const processingQueueRef = useRef(false);
   const directionRef = useRef<TranslationDirection>("auto");
+  const showPinyinRef = useRef(true);
 
   // Keep screen awake while operator is actively recording
   useWakeLock(isRecording);
@@ -134,6 +194,10 @@ export default function OperatorStudioPage() {
   useEffect(() => {
     directionRef.current = direction;
   }, [direction]);
+
+  useEffect(() => {
+    showPinyinRef.current = showPinyin;
+  }, [showPinyin]);
 
   // Enumerate microphone devices
   const refreshDevices = useCallback(async () => {
@@ -217,9 +281,17 @@ export default function OperatorStudioPage() {
     };
   }, [sessionId]);
 
-  // Cleanup audio capture engine on unmount
+  // Cleanup audio capture engine & realtime session on unmount
   useEffect(() => {
     return () => {
+      if (coalescerRef.current) {
+        coalescerRef.current.clear();
+        coalescerRef.current = null;
+      }
+      if (realtimeSessionRef.current) {
+        void realtimeSessionRef.current.stop();
+        realtimeSessionRef.current = null;
+      }
       if (engineRef.current) {
         void engineRef.current.stop();
         engineRef.current = null;
@@ -227,7 +299,7 @@ export default function OperatorStudioPage() {
     };
   }, []);
 
-  // Process audio chunks sequentially so speech order is preserved
+  // Process audio chunks & committed STT transcripts sequentially so speech order is preserved
   const drainChunkQueue = useCallback(async () => {
     if (processingQueueRef.current) return;
     processingQueueRef.current = true;
@@ -235,22 +307,34 @@ export default function OperatorStudioPage() {
 
     try {
       while (chunkQueueRef.current.length > 0) {
-        const blob = chunkQueueRef.current.shift();
+        const item = chunkQueueRef.current.shift();
         setQueueCount(chunkQueueRef.current.length);
-        if (!blob) continue;
+        if (!item) continue;
 
         try {
-          const audioBase64 = await blobToBase64(blob);
+          const payload: Record<string, unknown> = {
+            direction: directionRef.current,
+            audioChannel: item.audioChannel,
+            includePinyin: showPinyinRef.current,
+          };
+
+          if (item.kind === "audio") {
+            const audioBase64 = await blobToBase64(item.blob);
+            payload.audioBase64 = audioBase64;
+            payload.mimeType = item.blob.type || "audio/wav";
+          } else {
+            payload.sttTranscript = item.text;
+            if (item.languageCode) payload.sttDetectedLang = item.languageCode;
+            if (item.speakerHint) payload.sttSpeakerHint = item.speakerHint;
+            payload.sttSource = item.sttSource;
+          }
+
           const res = await fetch(
             `/api/sessions/${encodeURIComponent(sessionId)}/audio`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                audioBase64,
-                mimeType: blob.type || "audio/wav",
-                direction: directionRef.current,
-              }),
+              body: JSON.stringify(payload),
             }
           );
 
@@ -283,44 +367,174 @@ export default function OperatorStudioPage() {
   const handleVadThresholdChange = useCallback((rmsThreshold: number) => {
     setVadRmsThreshold(rmsThreshold);
     engineRef.current?.updateVadConfig({ rmsThreshold });
+    realtimeSessionRef.current?.updateVadThreshold(rmsThreshold);
   }, []);
+
+  const enqueueItem = useCallback(
+    (item: StudioQueueItem) => {
+      while (chunkQueueRef.current.length >= MAX_PENDING_CHUNKS) {
+        chunkQueueRef.current.shift();
+        setDroppedChunksCount((count) => count + 1);
+      }
+      chunkQueueRef.current.push(item);
+      setQueueCount(chunkQueueRef.current.length);
+      void drainChunkQueue();
+    },
+    [drainChunkQueue]
+  );
+
+  const startHttpChunkCapture = useCallback(async () => {
+    const engine = new AudioCaptureEngine({
+      sourceMode,
+      micDeviceId: selectedDeviceId || undefined,
+      vadSilenceMs: settings?.vadSilenceMs ?? 900,
+      vadMaxChunkMs: settings?.vadMaxChunkMs ?? 7000,
+      rmsThreshold: vadRmsThreshold,
+      onChunk: (blob: Blob, meta: AudioChunkMeta) => {
+        enqueueItem({
+          kind: "audio",
+          blob,
+          audioChannel: meta.audioChannel,
+        });
+      },
+      onLevel: (lvl: AudioLevels) => {
+        setLevels(lvl);
+      },
+      onError: (msg: string) => {
+        setAudioError(msg);
+        setIsRecording(false);
+      },
+    });
+
+    engineRef.current = engine;
+    await engine.start();
+    setIsRecording(true);
+    void refreshDevices();
+  }, [
+    enqueueItem,
+    refreshDevices,
+    selectedDeviceId,
+    settings?.vadMaxChunkMs,
+    settings?.vadSilenceMs,
+    sourceMode,
+    vadRmsThreshold,
+  ]);
 
   const handleStartRecording = async () => {
     setAudioError(null);
+    setSttFallbackNotice(null);
     setDroppedChunksCount(0);
-    try {
-      const engine = new AudioCaptureEngine({
-        sourceMode,
-        micDeviceId: selectedDeviceId || undefined,
-        vadSilenceMs: settings?.vadSilenceMs ?? 900,
-        vadMaxChunkMs: settings?.vadMaxChunkMs ?? 7000,
-        rmsThreshold: vadRmsThreshold,
-        onChunk: (blob: Blob) => {
-          // Cap pending queue to max 5 chunks to prevent latency/memory buildup
-          while (chunkQueueRef.current.length >= MAX_PENDING_CHUNKS) {
-            chunkQueueRef.current.shift();
-            setDroppedChunksCount((count) => count + 1);
-          }
-          chunkQueueRef.current.push(blob);
-          setQueueCount(chunkQueueRef.current.length);
-          void drainChunkQueue();
-        },
-        onLevel: (lvl: AudioLevels) => {
-          setLevels(lvl);
-        },
-        onError: (msg: string) => {
-          setAudioError(msg);
-          setIsRecording(false);
-        },
-      });
+    setPartialTranscript("");
+    setPartialLang(undefined);
 
-      engineRef.current = engine;
-      await engine.start();
-      setIsRecording(true);
-      void refreshDevices();
+    try {
+      const mode = settings?.sttProvider ?? "ai_provider";
+      if (
+        mode === "elevenlabs_wss" ||
+        mode === "google_chirp_grpc" ||
+        mode === "gemini_live"
+      ) {
+        const coalescer = new TranscriptCoalescer({
+          minChars: 45,
+          minWords: 6,
+          maxWaitMs: 1200,
+          onFlush: (merged) => {
+            enqueueItem({
+              kind: "stt",
+              text: merged.text,
+              languageCode: merged.languageCode,
+              speakerHint: merged.speakerHint,
+              audioChannel: merged.audioChannel,
+              sttSource: merged.sttSource,
+            });
+          },
+        });
+        coalescerRef.current = coalescer;
+
+        const rt = new RealtimeSttSession({
+          transport: mode,
+          direction: directionRef.current,
+          elevenlabsModel: settings?.elevenlabsRealtimeModel,
+          useKeyterms: Boolean(settings?.elevenlabsUseKeyterms),
+          googleChirpGrpcProxyUrl: settings?.googleChirpGrpcProxyUrl,
+          googleChirpUsePhraseSet: settings?.googleChirpUsePhraseSet ?? true,
+          geminiLiveModel: settings?.geminiLiveModel,
+          autoSleepEnabled: settings?.sttAutoSleepEnabled ?? true,
+          autoSleepSecs: settings?.sttAutoSleepSecs ?? 8,
+          vadRmsThreshold,
+          onStatusChange: (st) => setStreamingStatus(st),
+          onPartial: (text, lang) => {
+            setPartialTranscript(text);
+            setPartialLang(lang);
+          },
+          onCommitted: (committed) => {
+            setPartialTranscript("");
+            coalescerRef.current?.push({
+              text: committed.text,
+              languageCode: committed.languageCode,
+              speakerHint: committed.speakerHint,
+              audioChannel: committed.audioChannel,
+              sttSource: committed.sttSource,
+            });
+          },
+          onError: (msg) => {
+            setAudioError(msg);
+          },
+          onFallbackNeeded: (reason) => {
+            setSttFallbackNotice(
+              `Streaming tidak tersedia (${reason}). Beralih otomatis ke mode HTTP Chunk.`
+            );
+            coalescerRef.current?.clear();
+            coalescerRef.current = null;
+            realtimeSessionRef.current = null;
+            setStreamingStatus("idle");
+            if (engineRef.current) {
+              void engineRef.current.stop().then(() => startHttpChunkCapture());
+              engineRef.current = null;
+            }
+          },
+        });
+
+        realtimeSessionRef.current = rt;
+
+        const engine = new AudioCaptureEngine({
+          sourceMode,
+          micDeviceId: selectedDeviceId || undefined,
+          rmsThreshold: vadRmsThreshold,
+          rawFrameMode: true,
+          onRawFrame: (frame, sampleRate, meta) => {
+            realtimeSessionRef.current?.feedFrame(frame, sampleRate, meta);
+          },
+          onChunk: () => {},
+          onLevel: (lvl: AudioLevels) => {
+            setLevels(lvl);
+          },
+          onError: (msg: string) => {
+            setAudioError(msg);
+            setIsRecording(false);
+          },
+        });
+
+        engineRef.current = engine;
+        await engine.start();
+        setIsRecording(true);
+        void refreshDevices();
+        await rt.start();
+        return;
+      }
+
+      await startHttpChunkCapture();
     } catch (err: unknown) {
+      if (realtimeSessionRef.current) {
+        void realtimeSessionRef.current.stop();
+        realtimeSessionRef.current = null;
+      }
+      if (engineRef.current) {
+        void engineRef.current.stop();
+        engineRef.current = null;
+      }
+      setStreamingStatus("idle");
       setIsRecording(false);
-      engineRef.current = null;
       setAudioError(
         err instanceof Error
           ? err.message
@@ -330,10 +544,21 @@ export default function OperatorStudioPage() {
   };
 
   const handleStopRecording = () => {
+    if (coalescerRef.current) {
+      coalescerRef.current.flush();
+      coalescerRef.current = null;
+    }
+    if (realtimeSessionRef.current) {
+      void realtimeSessionRef.current.stop();
+      realtimeSessionRef.current = null;
+    }
     if (engineRef.current) {
       void engineRef.current.stop();
       engineRef.current = null;
     }
+    setStreamingStatus("idle");
+    setPartialTranscript("");
+    setPartialLang(undefined);
     setIsRecording(false);
     setLevels({ mic: 0, tab: 0, mixed: 0 });
   };
@@ -341,6 +566,7 @@ export default function OperatorStudioPage() {
   const handleDirectionChange = async (nextDir: TranslationDirection) => {
     setDirection(nextDir);
     directionRef.current = nextDir;
+    realtimeSessionRef.current?.updateDirection(nextDir);
     try {
       const res = await fetch(
         `/api/sessions/${encodeURIComponent(sessionId)}`,
@@ -491,6 +717,9 @@ export default function OperatorStudioPage() {
     }
   };
 
+  const sttSummary = formatSttSummary(settings);
+  const translationSummary = formatTranslationSummary(settings);
+
   const missingApiKey =
     settings !== null &&
     ((settings.aiProvider === "gemini" && !settings.hasGeminiKey) ||
@@ -567,10 +796,48 @@ export default function OperatorStudioPage() {
                 )}
               </button>
             </div>
-            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              Operator Studio · Transkrip &amp; Terjemahan Kontekstual ID ↔{" "}
-              <span className="font-zh">繁體中文</span>
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+              <span>
+                Operator Studio · Transkrip &amp; Terjemahan Kontekstual ID ↔{" "}
+                <span className="font-zh">繁體中文</span>
+              </span>
+              {sttSummary && (
+                <Link
+                  href="/settings?tab=stt"
+                  title={
+                    sttSummary.isReady
+                      ? `Mesin STT aktif (${sttSummary.transportLabel}) — klik untuk ubah`
+                      : "Kredensial STT belum lengkap — klik untuk atur"
+                  }
+                  className={`font-mono-code inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-85 ${
+                    sttSummary.isReady
+                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                  }`}
+                >
+                  <Mic className="h-3 w-3 shrink-0" />
+                  <span>{sttSummary.badgeText}</span>
+                </Link>
+              )}
+              {translationSummary && (
+                <Link
+                  href="/settings?tab=ai"
+                  title={
+                    translationSummary.isReady
+                      ? "Model AI Terjemahan aktif — klik untuk ubah"
+                      : "API Key AI Terjemahan belum diisi — klik untuk atur"
+                  }
+                  className={`font-mono-code inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-85 ${
+                    translationSummary.isReady
+                      ? "border-[#c96a22]/25 bg-[#c96a22]/10 text-[#b35a17] dark:border-[#e08238]/30 dark:bg-[#e08238]/15 dark:text-[#e08238]"
+                      : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                  }`}
+                >
+                  <Languages className="h-3 w-3 shrink-0" />
+                  <span>{translationSummary.badgeText}</span>
+                </Link>
+              )}
+            </div>
           </div>
         </div>
 
@@ -653,6 +920,24 @@ export default function OperatorStudioPage() {
         </div>
       )}
 
+      {/* Non-blocking gRPC fallback notice */}
+      {sttFallbackNotice && (
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 sm:text-sm">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#c96a22] dark:text-[#e08238]" />
+            <span>{sttFallbackNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSttFallbackNotice(null)}
+            className="text-[#c96a22] hover:opacity-75 cursor-pointer"
+            aria-label="Tutup pemberitahuan fallback"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Error banner */}
       {audioError && (
         <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs text-rose-800 dark:text-rose-200 sm:text-sm">
@@ -681,6 +966,7 @@ export default function OperatorStudioPage() {
           onSelectDevice={setSelectedDeviceId}
           onRefreshDevices={() => void refreshDevices()}
           isRecording={isRecording}
+          streamingStatus={streamingStatus}
           onStartRecording={() => void handleStartRecording()}
           onStopRecording={handleStopRecording}
           levels={levels}
@@ -705,15 +991,42 @@ export default function OperatorStudioPage() {
           testingText={testingText}
         />
 
-        <TranscriptFeed
-          segments={segments}
-          showPinyin={showPinyin}
-          sseConnected={sseConnected}
-          autoScroll={autoScroll}
-          onAutoScrollChange={setAutoScroll}
-          onSaveEdit={handleSaveEdit}
-          onDeleteSegment={handleDeleteSegment}
-        />
+        <div className="space-y-4 lg:col-span-8">
+          {isRecording &&
+            (partialTranscript || streamingStatus === "sleeping") && (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+                <div className="mb-1 flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <span className="font-semibold uppercase tracking-wider">
+                    {streamingStatus === "sleeping"
+                      ? "Auto-Sleep Aktif (0 kredit)"
+                      : "Mendengarkan (Live STT)"}
+                  </span>
+                  {partialLang && (
+                    <span className="font-mono-code rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px]">
+                      {partialLang}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">
+                  {partialTranscript || (
+                    <span className="text-zinc-400 dark:text-zinc-500">
+                      Menunggu suara pembicara...
+                    </span>
+                  )}
+                </p>
+              </div>
+            )}
+
+          <TranscriptFeed
+            segments={segments}
+            showPinyin={showPinyin}
+            sseConnected={sseConnected}
+            autoScroll={autoScroll}
+            onAutoScrollChange={setAutoScroll}
+            onSaveEdit={handleSaveEdit}
+            onDeleteSegment={handleDeleteSegment}
+          />
+        </div>
       </div>
 
       <QrModal

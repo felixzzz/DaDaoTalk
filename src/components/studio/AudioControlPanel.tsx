@@ -27,6 +27,7 @@ export interface AudioControlPanelProps {
   onSelectDevice: (deviceId: string) => void;
   onRefreshDevices: () => void;
   isRecording: boolean;
+  streamingStatus?: "idle" | "connecting" | "connected" | "sleeping" | "error";
   onStartRecording: () => void;
   onStopRecording: () => void;
   levels: AudioLevels;
@@ -150,6 +151,7 @@ export function AudioControlPanel({
   onSelectDevice,
   onRefreshDevices,
   isRecording,
+  streamingStatus,
   onStartRecording,
   onStopRecording,
   levels,
@@ -199,17 +201,31 @@ export function AudioControlPanel({
           </h2>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-              isRecording
-                ? "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-                : isProcessingAI
+              isRecording && streamingStatus === "sleeping"
+                ? "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                : isRecording && streamingStatus === "connecting"
                   ? "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-zinc-600 dark:text-zinc-300"
+                  : isRecording
+                    ? "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                    : isProcessingAI
+                      ? "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-zinc-600 dark:text-zinc-300"
             }`}
           >
-            {isRecording ? (
+            {isRecording && streamingStatus === "sleeping" ? (
+              <>
+                <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+                Auto-Sleep (0 kredit)
+              </>
+            ) : isRecording && streamingStatus === "connecting" ? (
+              <>
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Menghubungkan...
+              </>
+            ) : isRecording ? (
               <>
                 <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-                Merekam
+                {streamingStatus === "connected" ? "Streaming" : "Merekam"}
               </>
             ) : isProcessingAI ? (
               <>

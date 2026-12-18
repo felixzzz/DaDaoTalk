@@ -16,7 +16,11 @@ import {
 } from "@/lib/cache";
 import { createId } from "@/lib/id";
 import { emitSegment, emitSpeakersUpdated } from "@/lib/realtime";
+import { getAppConfig } from "@/lib/settings";
 import { mergeDetectedSpeaker } from "@/lib/speakers";
+import { ElevenLabsSttProvider } from "@/lib/stt/elevenlabs-stt";
+import { GoogleChirpSttProvider } from "@/lib/stt/google-chirp-stt";
+import { GroqWhisperSttProvider } from "@/lib/stt/groq-whisper-stt";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -43,15 +47,25 @@ const audioJsonSchema = z
     audioBase64: z.string().min(1).optional(),
     mimeType: z.string().trim().min(1).optional().default("audio/wav"),
     manualText: z.string().trim().max(4000).optional(),
+    sttTranscript: z.string().trim().max(4000).optional(),
+    sttDetectedLang: z.string().trim().max(40).optional(),
+    sttSpeakerHint: z.string().trim().max(120).optional(),
+    sttSource: z.string().trim().max(40).optional(),
     direction: z.enum(["auto", "id-to-zh", "zh-to-id"]).optional(),
     audioChannel: z.enum(["mic", "tab", "mixed", "unknown"]).optional(),
     includePinyin: z.boolean().optional(),
     pinnedSpeakerId: z.string().trim().max(100).optional(),
     pinnedSpeakerLabel: z.string().trim().max(120).optional(),
   })
-  .refine((data) => Boolean(data.audioBase64) || Boolean(data.manualText), {
-    message: "Audio atau teks manual wajib disertakan.",
-  });
+  .refine(
+    (data) =>
+      Boolean(data.audioBase64) ||
+      Boolean(data.manualText) ||
+      Boolean(data.sttTranscript),
+    {
+      message: "Audio, hasil STT, atau teks manual wajib disertakan.",
+    }
+  );
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -64,6 +78,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     let audioBase64: string | undefined;
     let mimeType = "audio/wav";
     let manualText: string | undefined;
+    let clientSttTranscript: string | undefined;
+    let clientSttDetectedLang: string | undefined;
+    let clientSttSpeakerHint: string | undefined;
+    let clientSttSource: string | undefined;
     let directionOverride: TranslationDirection | undefined;
     let audioChannel: AudioChannelHint = "unknown";
     let includePinyin = true;
@@ -151,6 +169,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
       }
       mimeType = parsed.data.mimeType;
       manualText = parsed.data.manualText;
+      clientSttTranscript = parsed.data.sttTranscript;
+      clientSttDetectedLang = parsed.data.sttDetectedLang;
+      clientSttSpeakerHint = parsed.data.sttSpeakerHint;
+      clientSttSource = parsed.data.sttSource;
       directionOverride = parsed.data.direction;
       audioChannel = parsed.data.audioChannel ?? "unknown";
       includePinyin = parsed.data.includePinyin ?? true;
@@ -160,7 +182,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
     const db = getDb();
 
-    const [session, activeGlossary, recentDesc] = await Promise.all([
+    const [session, activeGlossary, recentDesc, appConfig] = await Promise.all([
       getCachedSession(id),
       getCachedActiveGlossary(),
       db
@@ -175,6 +197,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         .where(eq(transcriptSegments.sessionId, id))
         .orderBy(desc(transcriptSegments.seq))
         .limit(5),
+      getAppConfig(),
     ]);
 
     if (!session) {
@@ -196,23 +219,177 @@ export async function POST(request: NextRequest, context: RouteContext) {
           ? knownSpeakers.find((s) => s.id === pinnedSpeakerId) ?? null
           : null;
 
-    const provider = await getAIProvider();
-    const result = await provider.transcribeAndTranslate({
-      audioBase64,
-      mimeType,
-      manualText,
-      direction: directionOverride ?? session.direction,
-      mode: session.mode,
-      contextNotes: session.contextNotes,
-      glossary: activeGlossary,
-      recentSegments,
-      includePinyin,
-      audioChannel,
-      knownSpeakers,
-      pinnedSpeaker: pinnedSpeaker
-        ? { id: pinnedSpeaker.id, label: pinnedSpeaker.label }
-        : null,
-    });
+    const effectiveDirection = directionOverride ?? session.direction;
+    const provider = await getAIProvider(appConfig);
+    const activeSttMode = appConfig.sttProvider ?? "ai_provider";
+    const isElevenLabsHttpMode =
+      activeSttMode === "elevenlabs" || activeSttMode === "elevenlabs_wss";
+    const isGoogleChirpHttpMode =
+      activeSttMode === "google_chirp_http" ||
+      activeSttMode === "google_chirp_grpc";
+    const isGroqWhisperMode = activeSttMode === "groq_whisper";
+
+    let sttTranscript = "";
+    let usedSttProvider: string = activeSttMode;
+    let result;
+
+    if (clientSttTranscript?.trim()) {
+      sttTranscript = clientSttTranscript.trim();
+      usedSttProvider = clientSttSource?.trim() || activeSttMode;
+      result = await provider.transcribeAndTranslate({
+        sttTranscript,
+        sttDetectedLang: clientSttDetectedLang,
+        sttSpeakerHint: clientSttSpeakerHint,
+        direction: effectiveDirection,
+        mode: session.mode,
+        contextNotes: session.contextNotes,
+        glossary: activeGlossary,
+        recentSegments,
+        includePinyin,
+        audioChannel,
+        knownSpeakers,
+        pinnedSpeaker: pinnedSpeaker
+          ? { id: pinnedSpeaker.id, label: pinnedSpeaker.label }
+          : null,
+      });
+    } else if (audioBase64 && !manualText?.trim() && isElevenLabsHttpMode) {
+      usedSttProvider = "elevenlabs";
+      const stt = new ElevenLabsSttProvider({
+        apiKey: appConfig.elevenlabsApiKey,
+        model: appConfig.elevenlabsModel,
+      });
+      const sttResult = await stt.transcribe({
+        audioBase64,
+        mimeType,
+        direction: effectiveDirection,
+        glossary: activeGlossary,
+        diarize: !pinnedSpeaker,
+        useKeyterms: Boolean(appConfig.elevenlabsUseKeyterms),
+      });
+
+      if (!sttResult.isSpeech || !sttResult.text.trim()) {
+        return NextResponse.json({
+          skipped: true,
+          segment: null,
+          sttProvider: usedSttProvider,
+          latencyMs: Date.now() - startedAt,
+        });
+      }
+
+      sttTranscript = sttResult.text.trim();
+      result = await provider.transcribeAndTranslate({
+        sttTranscript,
+        sttDetectedLang: sttResult.languageCode,
+        sttSpeakerHint: sttResult.speakerId,
+        direction: effectiveDirection,
+        mode: session.mode,
+        contextNotes: session.contextNotes,
+        glossary: activeGlossary,
+        recentSegments,
+        includePinyin,
+        audioChannel,
+        knownSpeakers,
+        pinnedSpeaker: pinnedSpeaker
+          ? { id: pinnedSpeaker.id, label: pinnedSpeaker.label }
+          : null,
+      });
+    } else if (audioBase64 && !manualText?.trim() && isGoogleChirpHttpMode) {
+      usedSttProvider = "google_chirp_http";
+      const chirp = new GoogleChirpSttProvider({
+        projectId: appConfig.googleCloudProjectId,
+        location: appConfig.googleCloudLocation,
+        model: appConfig.googleCloudModel,
+        credentialsJson: appConfig.googleCloudCredentialsJson,
+      });
+      const chirpResult = await chirp.transcribe({
+        audioBase64,
+        direction: effectiveDirection,
+        glossary: activeGlossary,
+        usePhraseSet: appConfig.googleChirpUsePhraseSet ?? true,
+      });
+
+      if (!chirpResult.isSpeech || !chirpResult.text.trim()) {
+        return NextResponse.json({
+          skipped: true,
+          segment: null,
+          sttProvider: usedSttProvider,
+          latencyMs: Date.now() - startedAt,
+        });
+      }
+
+      sttTranscript = chirpResult.text.trim();
+      result = await provider.transcribeAndTranslate({
+        sttTranscript,
+        sttDetectedLang: chirpResult.languageCode,
+        direction: effectiveDirection,
+        mode: session.mode,
+        contextNotes: session.contextNotes,
+        glossary: activeGlossary,
+        recentSegments,
+        includePinyin,
+        audioChannel,
+        knownSpeakers,
+        pinnedSpeaker: pinnedSpeaker
+          ? { id: pinnedSpeaker.id, label: pinnedSpeaker.label }
+          : null,
+      });
+    } else if (audioBase64 && !manualText?.trim() && isGroqWhisperMode) {
+      usedSttProvider = "groq_whisper";
+      const groq = new GroqWhisperSttProvider({
+        apiKey: appConfig.groqApiKey,
+        model: appConfig.groqModel,
+      });
+      const groqResult = await groq.transcribe({
+        audioBase64,
+        mimeType,
+        direction: effectiveDirection,
+        glossary: activeGlossary,
+      });
+
+      if (!groqResult.isSpeech || !groqResult.text.trim()) {
+        return NextResponse.json({
+          skipped: true,
+          segment: null,
+          sttProvider: usedSttProvider,
+          latencyMs: Date.now() - startedAt,
+        });
+      }
+
+      sttTranscript = groqResult.text.trim();
+      result = await provider.transcribeAndTranslate({
+        sttTranscript,
+        sttDetectedLang: groqResult.languageCode,
+        direction: effectiveDirection,
+        mode: session.mode,
+        contextNotes: session.contextNotes,
+        glossary: activeGlossary,
+        recentSegments,
+        includePinyin,
+        audioChannel,
+        knownSpeakers,
+        pinnedSpeaker: pinnedSpeaker
+          ? { id: pinnedSpeaker.id, label: pinnedSpeaker.label }
+          : null,
+      });
+    } else {
+      usedSttProvider = "ai_provider";
+      result = await provider.transcribeAndTranslate({
+        audioBase64,
+        mimeType,
+        manualText,
+        direction: effectiveDirection,
+        mode: session.mode,
+        contextNotes: session.contextNotes,
+        glossary: activeGlossary,
+        recentSegments,
+        includePinyin,
+        audioChannel,
+        knownSpeakers,
+        pinnedSpeaker: pinnedSpeaker
+          ? { id: pinnedSpeaker.id, label: pinnedSpeaker.label }
+          : null,
+      });
+    }
 
     const textId = result.textId?.trim() ?? "";
     const textZhTw = result.textZhTw?.trim() ?? "";
@@ -262,7 +439,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
             seq: sql`COALESCE((SELECT MAX(seq) FROM transcript_segments WHERE session_id = ${id}), 0) + 1`,
             detectedLang: result.detectedLang ?? "id",
             sourceText:
-              result.sourceText?.trim() || manualText || textId || textZhTw,
+              sttTranscript ||
+              result.sourceText?.trim() ||
+              manualText ||
+              textId ||
+              textZhTw,
             textId,
             textZhTw,
             pinyin: includePinyin ? result.pinyin?.trim() ?? "" : "",
@@ -292,6 +473,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       skipped: false,
       segment,
       speakers: mergedSpeaker.speakers,
+      sttProvider: usedSttProvider,
       latencyMs: Date.now() - startedAt,
     });
   } catch (error) {

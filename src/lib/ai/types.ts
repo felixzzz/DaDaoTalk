@@ -29,6 +29,9 @@ export interface TranscribeTranslateInput {
   audioBase64?: string;
   mimeType?: string;
   manualText?: string;
+  sttTranscript?: string;
+  sttDetectedLang?: string;
+  sttSpeakerHint?: string;
   direction: TranslationDirection;
   mode: SessionMode;
   contextNotes?: string;
@@ -38,6 +41,7 @@ export interface TranscribeTranslateInput {
   audioChannel?: AudioChannelHint;
   knownSpeakers?: SpeakerProfile[];
   pinnedSpeaker?: { id: string; label: string } | null;
+  maxOutputTokens?: number;
 }
 
 export interface TranscribeTranslateResult {

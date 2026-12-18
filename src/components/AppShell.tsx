@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   BookOpen,
+  Film,
   HelpCircle,
   LayoutDashboard,
   LogOut,
@@ -19,6 +20,7 @@ import { useTheme } from "@/components/ThemeProvider";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", labelZh: "控制台", icon: LayoutDashboard },
+  { href: "/video", label: "Video & Link", labelZh: "影片轉錄", icon: Film },
   { href: "/glossary", label: "Kamus Istilah", labelZh: "術語庫", icon: BookOpen },
   { href: "/settings", label: "Pengaturan", labelZh: "系統設定", icon: Settings },
   { href: "/guide", label: "Panduan", labelZh: "操作指南", icon: HelpCircle },

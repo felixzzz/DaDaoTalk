@@ -125,9 +125,22 @@ Cocokkan karakteristik suara (gender, timbre, nada, bahasa, dan kanal audio) den
       ? 'PINYIN: Dimatikan oleh operator — isi "pinyin": "" (string kosong) untuk mempercepat respons.'
       : 'PINYIN: Sertakan Hanyu Pinyin lengkap dengan tanda nada (tone marks, contoh: "Yīguàndào Diǎnchuánshī") untuk "textZhTw" pada field "pinyin".';
 
-  const inputSection = input.manualText?.trim()
-    ? `SUMBER INPUT (TEKS MANUAL UNTUK DITERJEMAHKAN):\n"""${input.manualText.trim()}"""\nKarena ini adalah teks manual, set "isSpeech": true.`
-    : `SUMBER INPUT: Audio terlampir.\nTranskripsikan ucapan yang terdengar dengan akurat lalu terjemahkan. Jika audio hanya berisi keheningan, noise ruangan, batuk, tepuk tangan, atau suara latar tanpa ucapan manusia yang bermakna, kembalikan "isSpeech": false dengan string kosong untuk field teks lainnya.`;
+  let inputSection: string;
+  if (input.manualText?.trim()) {
+    inputSection = `SUMBER INPUT (TEKS MANUAL UNTUK DITERJEMAHKAN):\n"""${input.manualText.trim()}"""\nKarena ini adalah teks manual, set "isSpeech": true.`;
+  } else if (input.sttTranscript?.trim()) {
+    const sttMeta: string[] = [];
+    if (input.sttDetectedLang?.trim()) {
+      sttMeta.push(`bahasa terdeteksi STT: ${input.sttDetectedLang.trim()}`);
+    }
+    if (input.sttSpeakerHint?.trim()) {
+      sttMeta.push(`hint pembicara STT: ${input.sttSpeakerHint.trim()}`);
+    }
+    const metaLine = sttMeta.length > 0 ? ` (${sttMeta.join(" | ")})` : "";
+    inputSection = `SUMBER INPUT (HASIL IDENTIFIKASI KATA ELEVENLABS SPEECH-TO-TEXT${metaLine}):\n"""${input.sttTranscript.trim()}"""\nTranskrip di atas adalah ucapan asli dari audio. Haluskan/perbaiki ejaan istilah khusus jika perlu sesuai KAMUS ISTILAH AKTIF dan KONTEKS 5 SEGMEN TERAKHIR, set "isSpeech": true, isi "sourceText" sesuai ucapan asli, hasilkan "textId" (Bahasa Indonesia), "textZhTw" (繁體中文 / Mandarin Tradisional — dilarang aksara Sederhana), "pinyin" (bila diaktifkan), "detectedLang", serta tentukan "speakerId"/"speakerLabel" yang konsisten.`;
+  } else {
+    inputSection = `SUMBER INPUT: Audio terlampir.\nTranskripsikan ucapan yang terdengar dengan akurat lalu terjemahkan. Jika audio hanya berisi keheningan, noise ruangan, batuk, tepuk tangan, atau suara latar tanpa ucapan manusia yang bermakna, kembalikan "isSpeech": false dengan string kosong untuk field teks lainnya.`;
+  }
 
   return `${modeInstruction}
 ${directionInstruction}
@@ -164,6 +177,9 @@ export function buildTranscribeTranslatePrompt(
   const sys = buildTranscribeSystemInstruction(input.glossary);
   const user = buildTranscribeUserPrompt({
     manualText: input.manualText,
+    sttTranscript: input.sttTranscript,
+    sttDetectedLang: input.sttDetectedLang,
+    sttSpeakerHint: input.sttSpeakerHint,
     direction: input.direction,
     mode: input.mode,
     contextNotes: input.contextNotes,

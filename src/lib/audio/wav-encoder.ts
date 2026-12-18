@@ -62,15 +62,53 @@ function writeAscii(view: DataView, offset: number, text: string): void {
   }
 }
 
-export function encodeWav16kMonoBytes(
+export function encodePcm16kMonoBytes(
   samples: Float32Array,
   inputSampleRate: number
 ): Uint8Array {
   const resampled = resampleTo16k(samples, inputSampleRate);
   const bytesPerSample = BITS_PER_SAMPLE / 8;
+  const dataSize = resampled.length * bytesPerSample;
+  const buffer = new ArrayBuffer(dataSize);
+  const view = new DataView(buffer);
+
+  let offset = 0;
+  for (let i = 0; i < resampled.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, resampled[i]));
+    const int16 =
+      clamped < 0
+        ? Math.round(clamped * 0x8000)
+        : Math.round(clamped * 0x7fff);
+    view.setInt16(offset, int16, true);
+    offset += 2;
+  }
+
+  return new Uint8Array(buffer);
+}
+
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
+  if (typeof btoa === "function") {
+    const CHUNK_SIZE = 0x8000;
+    const parts: string[] = [];
+    for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+      const slice = bytes.subarray(i, i + CHUNK_SIZE);
+      parts.push(String.fromCharCode(...slice));
+    }
+    return btoa(parts.join(""));
+  }
+
+  return Buffer.from(bytes).toString("base64");
+}
+
+export function encodeWav16kMonoBytes(
+  samples: Float32Array,
+  inputSampleRate: number
+): Uint8Array {
+  const pcmBytes = encodePcm16kMonoBytes(samples, inputSampleRate);
+  const bytesPerSample = BITS_PER_SAMPLE / 8;
   const blockAlign = NUM_CHANNELS * bytesPerSample;
   const byteRate = TARGET_SAMPLE_RATE * blockAlign;
-  const dataSize = resampled.length * bytesPerSample;
+  const dataSize = pcmBytes.byteLength;
 
   const buffer = new ArrayBuffer(44 + dataSize);
   const view = new DataView(buffer);
@@ -94,15 +132,9 @@ export function encodeWav16kMonoBytes(
   writeAscii(view, 36, "data");
   view.setUint32(40, dataSize, true);
 
-  let offset = 44;
-  for (let i = 0; i < resampled.length; i++) {
-    const clamped = Math.max(-1, Math.min(1, resampled[i]));
-    const int16 = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7fff);
-    view.setInt16(offset, int16, true);
-    offset += 2;
-  }
-
-  return new Uint8Array(buffer);
+  const wavBytes = new Uint8Array(buffer);
+  wavBytes.set(pcmBytes, 44);
+  return wavBytes;
 }
 
 export function encodeWav16kMono(

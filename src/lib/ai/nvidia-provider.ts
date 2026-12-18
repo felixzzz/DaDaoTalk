@@ -61,6 +61,9 @@ export class NvidiaProvider implements AIProvider {
   ): Promise<TranscribeTranslateResult> {
     const prompt = buildTranscribeTranslatePrompt({
       manualText: input.manualText,
+      sttTranscript: input.sttTranscript,
+      sttDetectedLang: input.sttDetectedLang,
+      sttSpeakerHint: input.sttSpeakerHint,
       direction: input.direction,
       mode: input.mode,
       contextNotes: input.contextNotes,
@@ -72,7 +75,11 @@ export class NvidiaProvider implements AIProvider {
       pinnedSpeaker: input.pinnedSpeaker,
     });
 
-    const hasAudio = Boolean(input.audioBase64 && !input.manualText?.trim());
+    const hasAudio = Boolean(
+      input.audioBase64 &&
+        !input.manualText?.trim() &&
+        !input.sttTranscript?.trim()
+    );
     let content: unknown = prompt;
 
     if (hasAudio && input.audioBase64) {

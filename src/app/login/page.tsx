@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowRight, Loader2, Lock } from "lucide-react";
+import { BrandMark } from "@/components/BrandMark";
 
 function sanitizeNextPath(raw: string | null): string {
   if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
@@ -71,17 +72,25 @@ function LoginForm() {
   }
 
   return (
-    <main className="min-h-[calc(100vh-4rem)] bg-zinc-50 flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-8 shadow-xs">
+    <main className="bg-dot-grid flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-12">
+      <div className="w-full max-w-sm rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-8 shadow-xl">
         <div className="mb-6 flex flex-col items-start gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-amber-600">
-            <Lock className="h-5 w-5" />
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] text-zinc-900 dark:text-zinc-100">
+              <BrandMark className="h-5 w-5" />
+            </span>
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[#c96a22] dark:text-[#e08238]">
+              <Lock className="h-4.5 w-4.5" />
+            </span>
           </div>
           <div>
-            <h1 className="text-lg font-semibold tracking-tight text-zinc-900">
+            <p className="font-zh text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+              DaDaoTalk · 操作員驗證
+            </p>
+            <h1 className="mt-1 text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
               Akses Operator DaDaoTalk
             </h1>
-            <p className="mt-1 text-sm text-zinc-500">
+            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
               Masukkan PIN operator untuk mengelola sesi, glosarium, dan
               pengaturan studio.
             </p>
@@ -89,8 +98,8 @@ function LoginForm() {
         </div>
 
         {checking ? (
-          <div className="flex items-center justify-center py-8 text-sm text-zinc-500">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin text-amber-600" />
+          <div className="flex items-center justify-center py-8 text-sm text-zinc-500 dark:text-zinc-400">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#c96a22]" />
             Memeriksa status sesi...
           </div>
         ) : (
@@ -98,7 +107,7 @@ function LoginForm() {
             <div>
               <label
                 htmlFor="operator-pin"
-                className="block text-xs font-medium uppercase tracking-wider text-zinc-500 mb-1.5"
+                className="mb-1.5 block text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
               >
                 PIN Operator
               </label>
@@ -112,14 +121,14 @@ function LoginForm() {
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
                 placeholder="Masukkan PIN..."
-                className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none transition focus:border-amber-600 focus:bg-white focus:ring-2 focus:ring-amber-600/15"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none transition focus:border-[#c96a22] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[#c96a22]/15 dark:text-zinc-100"
               />
             </div>
 
             {error && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700"
+                className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-700 dark:text-rose-200"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{error}</span>
@@ -129,7 +138,7 @@ function LoginForm() {
             <button
               type="submit"
               disabled={submitting || !pin.trim()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
             >
               {submitting ? (
                 <>
@@ -146,9 +155,9 @@ function LoginForm() {
           </form>
         )}
 
-        <p className="mt-6 border-t border-zinc-100 pt-4 text-xs text-zinc-400 leading-relaxed">
-          Tampilan jamaah (<span className="font-mono">/room/*</span>) dan
-          proyektor (<span className="font-mono">/projector/*</span>) tetap
+        <p className="mt-6 border-t border-[var(--border-subtle)] pt-4 text-xs leading-relaxed text-zinc-400 dark:text-zinc-500">
+          Tampilan jamaah (<span className="font-mono-code">/room/*</span>) dan
+          proyektor (<span className="font-mono-code">/projector/*</span>) tetap
           dapat diakses tanpa PIN.
         </p>
       </div>
@@ -160,9 +169,9 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <main className="min-h-[calc(100vh-4rem)] bg-zinc-50 flex items-center justify-center px-4 py-12">
-          <div className="flex items-center text-sm text-zinc-500">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin text-amber-600" />
+        <main className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4 py-12">
+          <div className="flex items-center text-sm text-zinc-500 dark:text-zinc-400">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#c96a22]" />
             Memuat...
           </div>
         </main>

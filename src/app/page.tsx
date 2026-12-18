@@ -9,6 +9,7 @@ import {
   Calendar,
   Cpu,
   FileText,
+  Film,
   Hash,
   Loader2,
   MessageSquareText,
@@ -337,7 +338,7 @@ export default function DashboardPage() {
 
       {/* Bento Quick-Start Launcher + Metrics */}
       <section aria-label="Mulai sesi baru" className="mb-10 space-y-4">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-3">
           {/* Launcher 1: Mimbar / Ceramah */}
           <button
             type="button"
@@ -428,6 +429,52 @@ export default function DashboardPage() {
               </span>
             </div>
           </button>
+
+          {/* Launcher 3: Transkrip Video & Link */}
+          <Link
+            href="/video"
+            className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-left transition-colors duration-200 hover:border-[var(--border-strong)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c96a22]/40"
+          >
+            <div
+              aria-hidden="true"
+              className="bg-dot-grid pointer-events-none absolute top-0 right-0 h-32 w-44 opacity-60 [mask-image:radial-gradient(ellipse_at_top_right,black,transparent_70%)]"
+            />
+            <div className="relative">
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-zinc-800 transition-colors duration-200 group-hover:border-[#c96a22]/30 group-hover:bg-[#c96a22] group-hover:text-white dark:text-zinc-200">
+                  <Film className="h-5 w-5" />
+                </span>
+                <span className="font-zh rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                  影片 / 連結轉錄
+                </span>
+              </div>
+              <h2 className="mt-5 text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+                Transkrip Video & Link
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                Unggah file video atau tempel link YouTube / Google Drive untuk
+                transkripsi dwibahasa dan ringkasan AI otomatis.
+              </p>
+            </div>
+
+            <div className="relative mt-6 flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border-subtle)]">
+              <div className="flex flex-wrap gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5">
+                  Upload Video
+                </span>
+                <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5">
+                  YouTube
+                </span>
+                <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5">
+                  Google Drive
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#c96a22] dark:text-[#e08238]">
+                <span>Mulai</span>
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+              </span>
+            </div>
+          </Link>
         </div>
 
         {/* Compact Bento Metrics Strip */}
