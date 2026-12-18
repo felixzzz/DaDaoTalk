@@ -15,6 +15,7 @@ import {
   Languages,
   Loader2,
   Mic,
+  Pencil,
   PlayCircle,
   QrCode,
   StopCircle,
@@ -155,6 +156,11 @@ export default function OperatorStudioPage() {
   const [autoScroll, setAutoScroll] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  // Inline session title edit
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [savingTitle, setSavingTitle] = useState(false);
+
   // Refs for audio engine & sequential chunk queue
   const engineRef = useRef<AudioCaptureEngine | null>(null);
   const realtimeSessionRef = useRef<RealtimeSttSession | null>(null);
@@ -173,14 +179,22 @@ export default function OperatorStudioPage() {
       return {
         ...prev,
         status: patch.status ?? prev.status,
+        mode: patch.mode ?? prev.mode,
         direction: patch.direction ?? prev.direction,
         title: patch.title ?? prev.title,
+        contextNotes:
+          patch.contextNotes !== undefined
+            ? patch.contextNotes
+            : prev.contextNotes,
         endedAt: patch.endedAt !== undefined ? patch.endedAt : prev.endedAt,
       };
     });
     if (patch.direction) {
       setDirection(patch.direction);
       directionRef.current = patch.direction;
+    }
+    if (patch.contextNotes !== undefined) {
+      setContextNotes(patch.contextNotes);
     }
   }, []);
 
@@ -706,6 +720,43 @@ export default function OperatorStudioPage() {
     }
   };
 
+  const handleStartEditTitle = () => {
+    if (!session) return;
+    setTitleDraft(session.title);
+    setIsEditingTitle(true);
+  };
+
+  const handleSaveTitle = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!session) return;
+    const trimmed = titleDraft.trim();
+    if (!trimmed) return;
+    if (trimmed === session.title) {
+      setIsEditingTitle(false);
+      return;
+    }
+    setSavingTitle(true);
+    try {
+      const res = await fetch(
+        `/api/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: trimmed }),
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (data.session) setSession(data.session);
+        setIsEditingTitle(false);
+      }
+    } catch {
+      // keep editing state on network error
+    } finally {
+      setSavingTitle(false);
+    }
+  };
+
   const handleCopyRoomCode = async () => {
     if (!session?.roomCode || typeof navigator === "undefined") return;
     try {
@@ -776,9 +827,63 @@ export default function OperatorStudioPage() {
           </Link>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-lg">
-                {session.title}
-              </h1>
+              {isEditingTitle ? (
+                <form
+                  onSubmit={(e) => void handleSaveTitle(e)}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    maxLength={200}
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setIsEditingTitle(false);
+                    }}
+                    aria-label="Judul sesi"
+                    className="w-56 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1 text-sm font-semibold text-zinc-900 focus:border-[#c96a22] focus:outline-none focus:ring-2 focus:ring-[#c96a22]/15 dark:text-zinc-50 sm:w-72"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingTitle || !titleDraft.trim()}
+                    title="Simpan judul"
+                    aria-label="Simpan judul"
+                    className="inline-flex items-center justify-center rounded-lg bg-[#c96a22] p-1.5 text-white transition-colors hover:bg-[#b35a17] disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingTitle ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Check className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingTitle(false)}
+                    disabled={savingTitle}
+                    title="Batal"
+                    aria-label="Batal ubah judul"
+                    className="inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1.5 text-zinc-500 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </form>
+              ) : (
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <h1 className="truncate text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-lg">
+                    {session.title}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={handleStartEditTitle}
+                    title="Ubah judul sesi"
+                    aria-label="Ubah judul sesi"
+                    className="shrink-0 rounded-lg p-1 text-zinc-400 transition-colors hover:bg-[var(--bg-subtle)] hover:text-[#c96a22] dark:hover:text-[#e08238] cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <StatusBadge status={session.status} />
               <ModeBadge mode={session.mode} />
               <button

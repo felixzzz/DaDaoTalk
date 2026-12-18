@@ -15,9 +15,11 @@ import {
   MessageSquareText,
   Mic,
   Monitor,
+  Pencil,
   Plus,
   Radio,
   RefreshCw,
+  Save,
   Search,
   Settings,
   Sparkles,
@@ -101,6 +103,19 @@ export default function DashboardPage() {
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Edit session modal state
+  const [editingSession, setEditingSession] = useState<SessionListItem | null>(
+    null
+  );
+  const [editTitle, setEditTitle] = useState("");
+  const [editMode, setEditMode] = useState<SessionMode>("mimbar");
+  const [editDirection, setEditDirection] =
+    useState<TranslationDirection>("auto");
+  const [editStatus, setEditStatus] = useState<SessionStatus>("live");
+  const [editContextNotes, setEditContextNotes] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editFormError, setEditFormError] = useState<string | null>(null);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -138,13 +153,80 @@ export default function DashboardPage() {
   }, [loadData]);
 
   useEffect(() => {
-    if (!modalOpen) return;
+    if (!modalOpen && !editingSession) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setModalOpen(false);
+      if (e.key === "Escape") {
+        setModalOpen(false);
+        setEditingSession(null);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [modalOpen]);
+  }, [modalOpen, editingSession]);
+
+  const openEditModal = (session: SessionListItem) => {
+    setEditingSession(session);
+    setEditTitle(session.title);
+    setEditMode(session.mode);
+    setEditDirection(session.direction);
+    setEditStatus(session.status);
+    setEditContextNotes(session.contextNotes ?? "");
+    setEditFormError(null);
+  };
+
+  const handleUpdateSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSession) return;
+    const trimmedTitle = editTitle.trim();
+    if (!trimmedTitle) {
+      setEditFormError("Judul sesi wajib diisi.");
+      return;
+    }
+
+    setSavingEdit(true);
+    setEditFormError(null);
+    try {
+      const res = await fetch(`/api/sessions/${editingSession.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          mode: editMode,
+          direction: editDirection,
+          status: editStatus,
+          contextNotes: editContextNotes.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEditFormError(data?.error || "Gagal menyimpan perubahan sesi.");
+        return;
+      }
+      const updated = data?.session;
+      if (updated) {
+        setSessions((prev) =>
+          prev.map((item) =>
+            item.id === editingSession.id
+              ? {
+                  ...item,
+                  title: updated.title,
+                  mode: updated.mode,
+                  direction: updated.direction,
+                  status: updated.status,
+                  contextNotes: updated.contextNotes,
+                  endedAt: updated.endedAt,
+                }
+              : item
+          )
+        );
+      }
+      setEditingSession(null);
+    } catch {
+      setEditFormError("Terjadi kesalahan jaringan saat menyimpan sesi.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const openCreateModal = (mode: SessionMode) => {
     setSelectedMode(mode);
@@ -704,6 +786,15 @@ export default function DashboardPage() {
                   </Link>
                   <button
                     type="button"
+                    onClick={() => openEditModal(session)}
+                    title="Ubah sesi"
+                    aria-label={`Ubah sesi ${session.title}`}
+                    className="inline-flex items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-zinc-400 transition-colors hover:border-[#c96a22]/30 hover:bg-[#c96a22]/10 hover:text-[#c96a22] dark:hover:text-[#e08238] cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleDeleteSession(session)}
                     disabled={deletingId === session.id}
                     title="Hapus sesi"
@@ -884,6 +975,196 @@ export default function DashboardPage() {
                 >
                   {creating && <Loader2 className="h-4 w-4 animate-spin" />}
                   Masuk Studio
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Edit Session Modal */}
+      {editingSession && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4 backdrop-blur-sm"
+          onClick={() => !savingEdit && setEditingSession(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-session-title"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <ModeBadge mode={editMode} />
+                  <span className="font-mono-code inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                    <Hash className="h-3 w-3 text-zinc-400" />
+                    {editingSession.roomCode}
+                  </span>
+                </div>
+                <h2
+                  id="edit-session-title"
+                  className="mt-2.5 text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50"
+                >
+                  Ubah Detail Sesi
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => !savingEdit && setEditingSession(null)}
+                className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                aria-label="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateSession} className="mt-5 space-y-4">
+              {/* Mode switcher */}
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                  Mode Sesi
+                </label>
+                <div className="mt-1.5 grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditMode("mimbar")}
+                    className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                      editMode === "mimbar"
+                        ? "bg-[#c96a22] text-white shadow-xs"
+                        : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                    }`}
+                  >
+                    <Mic className="h-3.5 w-3.5" />
+                    Mimbar / Ceramah
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditMode("meeting")}
+                    className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+                      editMode === "meeting"
+                        ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 shadow-xs"
+                        : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                    }`}
+                  >
+                    <Video className="h-3.5 w-3.5" />
+                    Meeting Online
+                  </button>
+                </div>
+              </div>
+
+              {/* Title */}
+              <div>
+                <label
+                  htmlFor="edit-session-title-input"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                >
+                  Judul Sesi <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  id="edit-session-title-input"
+                  type="text"
+                  required
+                  autoFocus
+                  maxLength={200}
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  placeholder="Masukkan judul sesi..."
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-[#c96a22] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-2 focus:ring-[#c96a22]/15 dark:text-zinc-100"
+                />
+              </div>
+
+              {/* Direction & Status */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="edit-session-direction"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Arah Bahasa Default
+                  </label>
+                  <select
+                    id="edit-session-direction"
+                    value={editDirection}
+                    onChange={(e) =>
+                      setEditDirection(e.target.value as TranslationDirection)
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-zinc-900 focus:border-[#c96a22] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-2 focus:ring-[#c96a22]/15 dark:text-zinc-100"
+                  >
+                    <option value="auto">Otomatis (ID ↔ 繁體中文)</option>
+                    <option value="id-to-zh">Indonesia → 繁體中文</option>
+                    <option value="zh-to-id">繁體中文 → Indonesia</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="edit-session-status"
+                    className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                  >
+                    Status Sesi
+                  </label>
+                  <select
+                    id="edit-session-status"
+                    value={editStatus}
+                    onChange={(e) =>
+                      setEditStatus(e.target.value as SessionStatus)
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-zinc-900 focus:border-[#c96a22] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-2 focus:ring-[#c96a22]/15 dark:text-zinc-100"
+                  >
+                    <option value="live">Live (Aktif)</option>
+                    <option value="ended">Selesai</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Context Notes */}
+              <div>
+                <label
+                  htmlFor="edit-session-context"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                >
+                  Catatan Konteks{" "}
+                  <span className="font-normal text-zinc-400">(opsional)</span>
+                </label>
+                <textarea
+                  id="edit-session-context"
+                  rows={3}
+                  maxLength={4000}
+                  value={editContextNotes}
+                  onChange={(e) => setEditContextNotes(e.target.value)}
+                  placeholder="Nama pembicara, tema kitab/sutra, istilah khusus proyek, atau lokasi..."
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-[#c96a22] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-2 focus:ring-[#c96a22]/15 dark:text-zinc-100"
+                />
+              </div>
+
+              {editFormError && (
+                <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                  {editFormError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingSession(null)}
+                  disabled={savingEdit}
+                  className="rounded-xl border border-[var(--border-subtle)] px-4 py-2 text-sm font-medium text-zinc-600 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 disabled:opacity-50 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#c96a22] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#b35a17] disabled:opacity-60 cursor-pointer"
+                >
+                  {savingEdit ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  Simpan Perubahan
                 </button>
               </div>
             </form>

@@ -17,7 +17,9 @@ import type {
   GlossaryItemForPrompt,
 } from "@/lib/ai/types";
 import { buildMinutesMarkdown } from "@/lib/export/markdown";
+import { invalidateSessionCache } from "@/lib/cache";
 import { createId } from "@/lib/id";
+import { emitSessionStatus } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -40,6 +42,12 @@ const actionItemSchema = z.object({
 });
 
 const patchMinutesSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Judul notulensi tidak boleh kosong.")
+    .max(200, "Judul notulensi maksimal 200 karakter.")
+    .optional(),
   summaryId: z.string().trim(),
   summaryZhTw: z.string().trim(),
   keyPoints: z.array(bilingualItemSchema),
@@ -369,6 +377,31 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    let activeSession = session;
+    if (
+      parsed.data.title !== undefined &&
+      parsed.data.title !== session.title
+    ) {
+      const [updatedSession] = await db
+        .update(sessions)
+        .set({ title: parsed.data.title })
+        .where(eq(sessions.id, id))
+        .returning();
+
+      if (updatedSession) {
+        activeSession = updatedSession;
+        invalidateSessionCache(id);
+        emitSessionStatus(id, {
+          status: updatedSession.status,
+          mode: updatedSession.mode,
+          direction: updatedSession.direction,
+          title: updatedSession.title,
+          contextNotes: updatedSession.contextNotes,
+          endedAt: updatedSession.endedAt,
+        });
+      }
+    }
+
     const segments = await db
       .select()
       .from(transcriptSegments)
@@ -391,12 +424,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       }));
 
     const rawMarkdown = buildMinutesMarkdown({
-      title: session.title,
-      roomCode: session.roomCode,
-      mode: session.mode,
-      createdAt: session.createdAt,
-      endedAt: session.endedAt,
-      contextNotes: session.contextNotes,
+      title: activeSession.title,
+      roomCode: activeSession.roomCode,
+      mode: activeSession.mode,
+      createdAt: activeSession.createdAt,
+      endedAt: activeSession.endedAt,
+      contextNotes: activeSession.contextNotes,
       summaryId: parsed.data.summaryId,
       summaryZhTw: parsed.data.summaryZhTw,
       keyPoints,
@@ -441,7 +474,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       })
       .returning();
 
-    return NextResponse.json({ minutes: saved });
+    return NextResponse.json({ minutes: saved, session: activeSession });
   } catch (error) {
     console.error("PATCH /api/sessions/[id]/minutes error:", error);
     return NextResponse.json(

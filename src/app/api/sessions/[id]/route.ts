@@ -8,6 +8,7 @@ import {
   transcriptSegments,
 } from "@/db/schema";
 import { invalidateSessionCache } from "@/lib/cache";
+import { buildMinutesMarkdown } from "@/lib/export/markdown";
 import { emitSessionStatus } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ const updateSessionSchema = z
       .min(1, "Judul sesi tidak boleh kosong.")
       .max(200, "Judul sesi maksimal 200 karakter.")
       .optional(),
+    mode: z.enum(["meeting", "mimbar"]).optional(),
     direction: z.enum(["auto", "id-to-zh", "zh-to-id"]).optional(),
     status: z.enum(["live", "ended"]).optional(),
     contextNotes: z
@@ -30,6 +32,7 @@ const updateSessionSchema = z
   .refine(
     (data) =>
       data.title !== undefined ||
+      data.mode !== undefined ||
       data.direction !== undefined ||
       data.status !== undefined ||
       data.contextNotes !== undefined,
@@ -112,6 +115,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     if (parsed.data.title !== undefined) {
       updateValues.title = parsed.data.title;
     }
+    if (parsed.data.mode !== undefined) {
+      updateValues.mode = parsed.data.mode;
+    }
     if (parsed.data.direction !== undefined) {
       updateValues.direction = parsed.data.direction;
     }
@@ -140,11 +146,62 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    // Keep existing meeting minutes markdown in sync when session metadata changes
+    if (
+      parsed.data.title !== undefined ||
+      parsed.data.mode !== undefined ||
+      parsed.data.contextNotes !== undefined
+    ) {
+      const [existingMinutes] = await db
+        .select()
+        .from(meetingMinutes)
+        .where(eq(meetingMinutes.sessionId, id))
+        .limit(1);
+
+      if (existingMinutes) {
+        const segments = await db
+          .select()
+          .from(transcriptSegments)
+          .where(eq(transcriptSegments.sessionId, id))
+          .orderBy(asc(transcriptSegments.seq));
+
+        const rawMarkdown = buildMinutesMarkdown({
+          title: updated.title,
+          roomCode: updated.roomCode,
+          mode: updated.mode,
+          createdAt: updated.createdAt,
+          endedAt: updated.endedAt,
+          contextNotes: updated.contextNotes,
+          summaryId: existingMinutes.summaryId,
+          summaryZhTw: existingMinutes.summaryZhTw,
+          keyPoints: existingMinutes.keyPoints ?? [],
+          decisions: existingMinutes.decisions ?? [],
+          actionItems: existingMinutes.actionItems ?? [],
+          segments: segments.map((seg) => ({
+            seq: seg.seq,
+            detectedLang: seg.detectedLang,
+            textId: seg.textId,
+            textZhTw: seg.textZhTw,
+            pinyin: seg.pinyin,
+            speakerLabel: seg.speakerLabel,
+            createdAt: seg.createdAt,
+          })),
+        });
+
+        await db
+          .update(meetingMinutes)
+          .set({ rawMarkdown, updatedAt: new Date() })
+          .where(eq(meetingMinutes.sessionId, id));
+      }
+    }
+
     invalidateSessionCache(id);
     emitSessionStatus(id, {
       status: updated.status,
+      mode: updated.mode,
       direction: updated.direction,
       title: updated.title,
+      contextNotes: updated.contextNotes,
       endedAt: updated.endedAt,
     });
 

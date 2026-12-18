@@ -41,8 +41,10 @@ export interface SegmentData {
 
 export interface SessionStatusUpdate {
   status?: SessionStatus;
+  mode?: SessionMode;
   direction?: TranslationDirection;
   title?: string;
+  contextNotes?: string;
   endedAt?: string | null;
   deleted?: boolean;
 }
@@ -220,10 +222,14 @@ export function useSessionStream({
             ? { status: data as SessionStatus }
             : {
                 ...(data.status !== undefined ? { status: data.status } : {}),
+                ...(data.mode !== undefined ? { mode: data.mode } : {}),
                 ...(data.direction !== undefined
                   ? { direction: data.direction }
                   : {}),
                 ...(data.title !== undefined ? { title: data.title } : {}),
+                ...(data.contextNotes !== undefined
+                  ? { contextNotes: data.contextNotes }
+                  : {}),
                 ...(data.endedAt !== undefined
                   ? { endedAt: data.endedAt }
                   : {}),

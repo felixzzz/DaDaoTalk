@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import type {
+  SessionMode,
   SessionStatus,
   SpeakerProfile,
   TranslationDirection,
@@ -10,8 +11,10 @@ export type TranscriptSegment = typeof transcriptSegments.$inferSelect;
 
 export interface SessionStatusEvent {
   status: SessionStatus;
+  mode?: SessionMode;
   direction?: TranslationDirection;
   title?: string;
+  contextNotes?: string;
   endedAt?: Date | string | null;
   deleted?: boolean;
 }

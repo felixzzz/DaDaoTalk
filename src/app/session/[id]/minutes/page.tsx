@@ -113,11 +113,17 @@ export default function SessionMinutesPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editNotice, setEditNotice] = useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = useState("");
   const [draftSummaryId, setDraftSummaryId] = useState("");
   const [draftSummaryZhTw, setDraftSummaryZhTw] = useState("");
   const [draftKeyPoints, setDraftKeyPoints] = useState<BilingualItem[]>([]);
   const [draftDecisions, setDraftDecisions] = useState<BilingualItem[]>([]);
   const [draftActionItems, setDraftActionItems] = useState<ActionItem[]>([]);
+
+  // Inline quick-edit title state
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [quickTitleDraft, setQuickTitleDraft] = useState("");
+  const [savingTitle, setSavingTitle] = useState(false);
 
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [waCopied, setWaCopied] = useState(false);
@@ -155,7 +161,9 @@ export default function SessionMinutesPage() {
   }, [sessionId]);
 
   const startEditing = () => {
-    if (!minutes) return;
+    if (!minutes || !session) return;
+    setIsEditingTitle(false);
+    setDraftTitle(session.title ?? "");
     setDraftSummaryId(minutes.summaryId ?? "");
     setDraftSummaryZhTw(minutes.summaryZhTw ?? "");
     setDraftKeyPoints(
@@ -182,7 +190,73 @@ export default function SessionMinutesPage() {
     setGenError(null);
   };
 
+  const startEditingTitle = () => {
+    if (!session) return;
+    setQuickTitleDraft(session.title);
+    setGenError(null);
+    setEditNotice(null);
+    setIsEditingTitle(true);
+  };
+
+  const cancelEditingTitle = () => {
+    setIsEditingTitle(false);
+    setGenError(null);
+  };
+
+  const handleSaveTitle = async () => {
+    if (!session) return;
+    const trimmed = quickTitleDraft.trim();
+    if (!trimmed) {
+      setGenError("Judul notulensi tidak boleh kosong.");
+      return;
+    }
+    if (trimmed === session.title) {
+      setIsEditingTitle(false);
+      return;
+    }
+
+    setSavingTitle(true);
+    setGenError(null);
+    setEditNotice(null);
+    try {
+      const res = await fetch(
+        `/api/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: trimmed }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setGenError(data.error || "Gagal menyimpan perubahan judul notulensi.");
+        return;
+      }
+      if (data.session) {
+        setSession(data.session);
+      } else {
+        setSession((prev) => (prev ? { ...prev, title: trimmed } : prev));
+      }
+      setIsEditingTitle(false);
+      setEditNotice("Judul notulensi berhasil diperbarui.");
+    } catch (err: unknown) {
+      setGenError(
+        err instanceof Error
+          ? err.message
+          : "Terjadi kesalahan jaringan saat menyimpan judul."
+      );
+    } finally {
+      setSavingTitle(false);
+    }
+  };
+
   const handleSaveEdit = async () => {
+    const trimmedTitle = draftTitle.trim();
+    if (!trimmedTitle) {
+      setGenError("Judul notulensi tidak boleh kosong.");
+      return;
+    }
+
     setSavingEdit(true);
     setGenError(null);
     setEditNotice(null);
@@ -207,6 +281,7 @@ export default function SessionMinutesPage() {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            title: trimmedTitle,
             summaryId: draftSummaryId.trim(),
             summaryZhTw: draftSummaryZhTw.trim(),
             keyPoints: cleanedKeyPoints,
@@ -221,6 +296,11 @@ export default function SessionMinutesPage() {
         return;
       }
       setMinutes(data.minutes ?? data);
+      if (data.session) {
+        setSession(data.session);
+      } else {
+        setSession((prev) => (prev ? { ...prev, title: trimmedTitle } : prev));
+      }
       setIsEditing(false);
       setEditNotice("Perubahan notulensi berhasil disimpan.");
     } catch (err: unknown) {
@@ -526,9 +606,86 @@ export default function SessionMinutesPage() {
               KODE: {session.roomCode}
             </span>
           </div>
-          <h2 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-3xl print:text-zinc-900">
-            {session.title}
-          </h2>
+          {isEditing ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="edit-minutes-title"
+                className="block text-[11px] font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
+              >
+                Judul Notulensi
+              </label>
+              <input
+                id="edit-minutes-title"
+                type="text"
+                maxLength={200}
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                placeholder="Masukkan judul notulensi..."
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2 text-lg font-semibold tracking-tight text-zinc-900 focus:border-[#c96a22] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-2 focus:ring-[#c96a22]/15 dark:text-zinc-50 sm:text-xl"
+              />
+            </div>
+          ) : isEditingTitle ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSaveTitle();
+              }}
+              className="no-print flex flex-col gap-2 sm:flex-row sm:items-center"
+            >
+              <input
+                type="text"
+                autoFocus
+                maxLength={200}
+                value={quickTitleDraft}
+                onChange={(e) => setQuickTitleDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") cancelEditingTitle();
+                }}
+                aria-label="Judul notulensi"
+                placeholder="Masukkan judul notulensi..."
+                className="flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2 text-lg font-semibold tracking-tight text-zinc-900 focus:border-[#c96a22] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-2 focus:ring-[#c96a22]/15 dark:text-zinc-50 sm:text-xl"
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="submit"
+                  disabled={savingTitle}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#c96a22] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#b35a17] disabled:opacity-60 cursor-pointer"
+                >
+                  {savingTitle ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  Simpan
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelEditingTitle}
+                  disabled={savingTitle}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-[var(--bg-subtle)] hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 disabled:opacity-50 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Batal
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 sm:text-3xl print:text-zinc-900">
+                {session.title}
+              </h2>
+              <button
+                type="button"
+                onClick={startEditingTitle}
+                title="Ubah judul notulensi"
+                aria-label="Ubah judul notulensi"
+                className="no-print mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:border-[#c96a22]/30 hover:bg-[#c96a22]/10 hover:text-[#c96a22] dark:text-zinc-400 dark:hover:text-[#e08238] cursor-pointer"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Ubah Judul</span>
+              </button>
+            </div>
+          )}
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
             <span>Tanggal: {formatDateTime(session.createdAt)}</span>
             {minutes?.updatedAt && (
