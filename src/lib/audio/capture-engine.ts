@@ -314,6 +314,7 @@ export class AudioCaptureEngine {
   private audioCtx: AudioContext | null = null;
   private micStream: MediaStream | null = null;
   private tabStream: MediaStream | null = null;
+  private tabDisplayStream: MediaStream | null = null;
   private micAnalyser: AnalyserNode | null = null;
   private tabAnalyser: AnalyserNode | null = null;
   private mixedAnalyser: AnalyserNode | null = null;
@@ -373,12 +374,12 @@ export class AudioCaptureEngine {
     try {
       const mode = this.options.sourceMode;
 
-      // 1. Acquire streams
-      if (mode === "mic" || mode === "mixed") {
-        this.micStream = await this.acquireMicStream();
-      }
+      // 1. Acquire streams (tab first in mixed mode to preserve user gesture for getDisplayMedia)
       if (mode === "tab" || mode === "mixed") {
         this.tabStream = await this.acquireTabStream();
+      }
+      if (mode === "mic" || mode === "mixed") {
+        this.micStream = await this.acquireMicStream();
       }
 
       // 2. Build Web Audio graph
@@ -659,7 +660,11 @@ export class AudioCaptureEngine {
     let displayStream: MediaStream;
     try {
       displayStream = await navigator.mediaDevices.getDisplayMedia({
-        audio: true,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
         video: true,
       });
     } catch (err) {
@@ -670,27 +675,36 @@ export class AudioCaptureEngine {
     }
 
     const audioTracks = displayStream.getAudioTracks();
-    // Stop video tracks cleanly immediately after capturing audio track
-    for (const videoTrack of displayStream.getVideoTracks()) {
-      videoTrack.stop();
-    }
+    const videoTracks = displayStream.getVideoTracks();
 
     if (audioTracks.length === 0) {
+      for (const videoTrack of videoTracks) {
+        videoTrack.stop();
+      }
       throw new Error(
         'Audio tab tidak ditemukan. Pastikan Anda mencentang opsi "Bagikan audio tab / Share tab audio" saat memilih tab meeting.'
       );
     }
 
+    // Keep the video track alive while capturing so Chromium does not mute or
+    // terminate the tab audio track; it is stopped during cleanup().
+    this.tabDisplayStream = displayStream;
+
+    const handleTabEnded = () => {
+      if (this.running) {
+        this.options.onError?.(
+          "Berbagi audio tab dihentikan oleh pengguna."
+        );
+        void this.stop();
+      }
+    };
+
     const audioOnlyStream = new MediaStream(audioTracks);
     for (const track of audioTracks) {
-      track.onended = () => {
-        if (this.running) {
-          this.options.onError?.(
-            "Berbagi audio tab dihentikan oleh pengguna."
-          );
-          void this.stop();
-        }
-      };
+      track.onended = handleTabEnded;
+    }
+    for (const videoTrack of videoTracks) {
+      videoTrack.onended = handleTabEnded;
     }
 
     return audioOnlyStream;
@@ -749,6 +763,14 @@ export class AudioCaptureEngine {
         track.stop();
       }
       this.tabStream = null;
+    }
+
+    if (this.tabDisplayStream) {
+      for (const track of this.tabDisplayStream.getTracks()) {
+        track.onended = null;
+        track.stop();
+      }
+      this.tabDisplayStream = null;
     }
 
     if (this.audioCtx) {

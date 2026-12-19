@@ -212,6 +212,7 @@ export default function TestScribePage() {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const tabStreamRef = useRef<MediaStream | null>(null);
+  const tabDisplayStreamRef = useRef<MediaStream | null>(null);
   const workletNodeRef = useRef<AudioWorkletNode | null>(null);
   const processorNodeRef = useRef<ScriptProcessorNode | null>(null);
   const muteGainRef = useRef<GainNode | null>(null);
@@ -394,6 +395,14 @@ export default function TestScribePage() {
           t.stop();
         }
         tabStreamRef.current = null;
+      }
+
+      if (tabDisplayStreamRef.current) {
+        for (const t of tabDisplayStreamRef.current.getTracks()) {
+          t.onended = null;
+          t.stop();
+        }
+        tabDisplayStreamRef.current = null;
       }
 
       if (audioCtxRef.current) {
@@ -918,6 +927,34 @@ export default function TestScribePage() {
         throw new Error("Browser tidak mendukung MediaDevices API.");
       }
 
+      if (sourceMode === "tab" || sourceMode === "mixed") {
+        if (!navigator.mediaDevices.getDisplayMedia) {
+          throw new Error(
+            "Browser tidak mendukung pengambilan audio tab (getDisplayMedia)."
+          );
+        }
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+          video: true,
+        });
+        const audioTracks = displayStream.getAudioTracks();
+        const videoTracks = displayStream.getVideoTracks();
+        if (audioTracks.length === 0) {
+          for (const vt of videoTracks) vt.stop();
+          throw new Error(
+            'Audio tab tidak ditemukan. Pastikan mencentang "Share tab audio".'
+          );
+        }
+        // Keep the video track alive until cleanup so Chromium does not stop
+        // or mute the tab audio track.
+        tabDisplayStreamRef.current = displayStream;
+        tabStreamRef.current = new MediaStream(audioTracks);
+      }
+
       if (sourceMode === "mic" || sourceMode === "mixed") {
         const audioConstraints: MediaTrackConstraints = {
           echoCancellation: true,
@@ -931,26 +968,6 @@ export default function TestScribePage() {
           audio: audioConstraints,
           video: false,
         });
-      }
-
-      if (sourceMode === "tab" || sourceMode === "mixed") {
-        if (!navigator.mediaDevices.getDisplayMedia) {
-          throw new Error(
-            "Browser tidak mendukung pengambilan audio tab (getDisplayMedia)."
-          );
-        }
-        const displayStream = await navigator.mediaDevices.getDisplayMedia({
-          audio: true,
-          video: true,
-        });
-        const audioTracks = displayStream.getAudioTracks();
-        for (const vt of displayStream.getVideoTracks()) vt.stop();
-        if (audioTracks.length === 0) {
-          throw new Error(
-            'Audio tab tidak ditemukan. Pastikan mencentang "Share tab audio".'
-          );
-        }
-        tabStreamRef.current = new MediaStream(audioTracks);
       }
 
       const AudioCtx =
